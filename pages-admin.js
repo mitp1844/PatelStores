@@ -260,18 +260,41 @@ let _orderDateMode = 'today'; // 'today' | 'range' | 'all'
 let _orderDateFrom = null;
 let _orderDateTo = null;
 
+// STORE_TZ (Africa/Kigali) is defined in data.js. "Today" and each order's day
+// are computed in the store's timezone so they mean the store's day no matter
+// where the admin is viewing from.
+
+// Returns YYYY-MM-DD for a given date (or now) in the store's timezone.
+function _dayInStoreTz(dateLike) {
+    const d = dateLike ? new Date(dateLike) : new Date();
+    if (isNaN(d)) return '';
+    // en-CA formats as YYYY-MM-DD
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: STORE_TZ, year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(d);
+}
+
 function _todayStr() {
-    return new Date().toISOString().split('T')[0];
+    return _dayInStoreTz();
+}
+
+// Format a YYYY-MM-DD string as "28 Oct 2026" without any timezone shifting.
+function _fmtDayLabel(ymd) {
+    if (!ymd) return '';
+    const parts = ymd.split('-');
+    if (parts.length !== 3) return ymd;
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    return `${parseInt(parts[2],10)} ${months[parseInt(parts[1],10)-1]} ${parts[0]}`;
 }
 
 function _filterOrdersByDate(orders) {
     if (_orderDateMode === 'today') {
         const today = _todayStr();
-        return orders.filter(o => (o.created_at || '').split('T')[0] === today);
+        return orders.filter(o => _dayInStoreTz(o.created_at) === today);
     }
     if (_orderDateMode === 'range' && _orderDateFrom && _orderDateTo) {
         return orders.filter(o => {
-            const d = (o.created_at || '').split('T')[0];
+            const d = _dayInStoreTz(o.created_at);
             return d >= _orderDateFrom && d <= _orderDateTo;
         });
     }
@@ -279,8 +302,8 @@ function _filterOrdersByDate(orders) {
 }
 
 function _orderDateScopeLabel() {
-    if (_orderDateMode === 'today') return `Today · ${formatDate(_todayStr())}`;
-    if (_orderDateMode === 'range' && _orderDateFrom && _orderDateTo) return `${formatDate(_orderDateFrom)} – ${formatDate(_orderDateTo)}`;
+    if (_orderDateMode === 'today') return `Today · ${_fmtDayLabel(_todayStr())}`;
+    if (_orderDateMode === 'range' && _orderDateFrom && _orderDateTo) return `${_fmtDayLabel(_orderDateFrom)} – ${_fmtDayLabel(_orderDateTo)}`;
     return 'All time';
 }
 
@@ -1459,8 +1482,8 @@ function renderAdminAnalytics() {
 
     // Daily revenue
     const dayData = {};
-    for (let i = 13; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); dayData[d.toISOString().split('T')[0]] = { revenue: 0, orders: 0 }; }
-    orders.forEach(o => { const d = (o.created_at || '').split('T')[0]; if (dayData[d]) { dayData[d].revenue += o.total; dayData[d].orders++; } });
+    for (let i = 13; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); dayData[_dayInStoreTz(d)] = { revenue: 0, orders: 0 }; }
+    orders.forEach(o => { const d = _dayInStoreTz(o.created_at); if (dayData[d]) { dayData[d].revenue += o.total; dayData[d].orders++; } });
     const maxRev = Math.max(...Object.values(dayData).map(d => d.revenue), 1);
 
     // Payment methods
