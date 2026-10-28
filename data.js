@@ -29,15 +29,20 @@ const DEFAULT_CATEGORIES = [
 
 // Admin credentials are stored securely in Supabase — no hardcoded passwords here.
 
+// The store operates in Kigali, Rwanda (UTC+2). Timestamps are stored in UTC,
+// but every date/time shown in the app is displayed in the store's timezone,
+// so it reads the same whether opened in Kigali or anywhere else.
+const STORE_TZ = 'Africa/Kigali';
+
 function formatRWF(amount) {
     return 'RWF ' + amount.toLocaleString();
 }
 
 function formatDate(dateStr) {
-    return new Date(dateStr).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    return new Date(dateStr).toLocaleDateString('en-GB', { timeZone: STORE_TZ, day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function formatDateTime(dtStr) {
     const d = new Date(dtStr);
-    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleDateString('en-GB', { timeZone: STORE_TZ, day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('en-GB', { timeZone: STORE_TZ, hour: '2-digit', minute: '2-digit' });
 }
