@@ -92,10 +92,10 @@ function _startBanner() {
 }
 
 function renderHome() {
-    if (routeParams.cat || routeParams.q || routeParams.all) return renderBrowse();
+    if (routeParams.cat || routeParams.q || routeParams.all || routeParams.topic) return renderBrowse();
 
     const search = document.getElementById('home-search');
-    if (search) search.value = '';
+    if (search) { search.value = ''; document.getElementById('search-cat').value = ''; }
 
     const products = Store.getProducts();
     const cats = _activeCategories();
@@ -115,7 +115,7 @@ function renderHome() {
             <div class="row-track">${items.map(shopCard).join('')}</div>
         </section>`;
     const catRow = c => row(categoryLabel(c), [...byCat[c.id]].sort((a, b) => _isAvailable(b) - _isAvailable(a)).slice(0, 12),
-        `<a href="#" onclick="homeBrowseCategory('${escJs(c.id)}');return false">See all ${byCat[c.id].length}</a>`);
+        `<a href="${categoryHref(c)}" onclick="homeBrowseCategory('${escJs(c.id)}');return false" aria-label="See all ${esc(categoryLabel(c))}">See all ${byCat[c.id].length}</a>`);
     const user = Store.getCurrentUser();
     const slides = _bannerSlides(photos, cats, products.length);
 
@@ -172,6 +172,10 @@ function renderHome() {
             </section>
 
             ${cats.slice(3, HOME_ROWS).map(catRow).join('')}
+            <section class="popular">
+                <h2>Shop by product</h2>
+                <div>${SEO.TOPICS.filter(t => SEO.topicProducts(t, products, cats).length).map(t => `<a href="${SEO.topicPath(t)}" onclick="homeBrowseTopic('${t.slug}');return false">${esc(t.name)}</a>`).join('')}</div>
+            </section>
             <div class="home-end"><button class="btn btn-primary btn-lg" onclick="homeBrowseAll()">Browse all ${products.length.toLocaleString()} products</button></div>
         </div>
     `;
@@ -182,7 +186,7 @@ function _categoryTile(c) {
     const p = Store.getProducts().find(pr => pr.category === c.id && _images(pr).length);
     const src = p ? _images(p)[0] : null;
     return `
-        <a class="cat" href="#" onclick="homeBrowseCategory('${escJs(c.id)}');return false">
+        <a class="cat" href="${categoryHref(c)}" onclick="homeBrowseCategory('${escJs(c.id)}');return false">
             <span class="cat-img">${src ? `<img loading="lazy" decoding="async" src="${escUrl(resizedImage(src, 300))}" data-original="${escUrl(src)}" onerror="imageFallback(this)" alt="">` : esc(c.emoji)}</span>
             <span class="cat-name">${esc(categoryLabel(c))}</span>
         </a>`;
@@ -193,6 +197,7 @@ function _categoryTile(c) {
 // ═══════════════════════════════════════════
 function homeBrowseCategory(catId) { navigate('home', { cat: catId }); }
 function homeBrowseAll() { navigate('home', { all: 1 }); }
+function homeBrowseTopic(slug) { navigate('home', { topic: slug }); }
 
 /** Called as the customer types in the header search, on any page. */
 function filterHomeProducts() {
@@ -204,12 +209,14 @@ function filterHomeProducts() {
     if (!searching) return navigate('home', params);
     // Already on the results page: update in place so each letter doesn't add a Back step
     routeParams = params;
-    history.replaceState({ route: 'home', params: routeParams }, '');
+    history.replaceState({ ...history.state, route: 'home', params: routeParams }, '', routeUrl('home', routeParams));
     renderBrowse();
 }
 
 function _findProducts() {
     const all = Store.getProducts();
+    const topic = SEO.TOPICS.find(t => t.slug === routeParams.topic);
+    if (topic) return SEO.topicProducts(topic, all, Store.getCategories());
     const products = routeParams.cat ? all.filter(p => p.category === routeParams.cat) : all;
     if (routeParams.q) {
         const words = String(routeParams.q).toLowerCase().split(/\s+/);
@@ -226,7 +233,8 @@ function _findProducts() {
 function renderBrowse() {
     const cats = _activeCategories();
     const current = cats.find(c => c.id === routeParams.cat);
-    const title = routeParams.q ? `“${routeParams.q}”${current ? ' in ' + categoryLabel(current) : ''}` : current ? categoryLabel(current) : 'All products';
+    const topic = SEO.TOPICS.find(t => t.slug === routeParams.topic);
+    const title = topic ? `${topic.name}${topic.aka ? ` (${topic.aka})` : ''} in Kigali` : routeParams.q ? `“${routeParams.q}”${current ? ' in ' + categoryLabel(current) : ''}` : current ? categoryLabel(current) : 'All products';
     const search = document.getElementById('home-search');
     if (search && document.activeElement !== search) search.value = routeParams.q || '';
     const scope = document.getElementById('search-cat');
@@ -238,8 +246,8 @@ function renderBrowse() {
     document.getElementById('page-container').innerHTML = `
         <div class="wrap browse">
             <nav class="browse-cats" aria-label="Categories">
-                <a href="#" class="${!routeParams.cat && !routeParams.q ? 'on' : ''}" onclick="homeBrowseAll();return false">All products</a>
-                ${cats.map(c => `<a href="#" class="${c === current ? 'on' : ''}" ${c === current ? 'aria-current="page"' : ''} onclick="homeBrowseCategory('${escJs(c.id)}');return false">${esc(categoryLabel(c))}</a>`).join('')}
+                <a href="/products" class="${routeParams.all ? 'on' : ''}" onclick="homeBrowseAll();return false">All products</a>
+                ${cats.map(c => `<a href="${categoryHref(c)}" class="${c === current ? 'on' : ''}" ${c === current ? 'aria-current="page"' : ''} onclick="homeBrowseCategory('${escJs(c.id)}');return false">${esc(categoryLabel(c))}</a>`).join('')}
             </nav>
             <div class="browse-main">
                 <div class="browse-head">
@@ -300,9 +308,9 @@ function shopCard(p) {
     const open = `navigate('product',{id:'${escJs(p.id)}',storeId:'${MAIN_STORE_ID}'})`;
     return `
         <article class="pc ${ok ? '' : 'pc-off'}">
-            <a class="pc-link" href="#" onclick="${open};return false">
-                <span class="pc-img">${img ? `<img loading="lazy" decoding="async" src="${escUrl(img)}" alt="">` : `<span class="pc-emoji">${esc(p.emoji)}</span>`}</span>
-                <span class="pc-name">${esc(p.name)}</span>
+            <a class="pc-link" href="${productHref(p)}" onclick="${open};return false">
+                <span class="pc-img">${img ? `<img loading="lazy" decoding="async" src="${escUrl(img)}" alt="${esc(p.name)}">` : `<span class="pc-emoji">${esc(p.emoji)}</span>`}</span>
+                <span class="pc-name">${esc(SEO.tidyName(p.name))}</span>
             </a>
             <div class="pc-foot">
                 <span class="pc-price">${_price(p.price)}</span>
@@ -365,8 +373,8 @@ function renderProductDetail(productId, storeId) {
                         <button class="thumb ${i === 0 ? 'on' : ''}" onclick="showProductPhoto(this)" aria-label="Photo ${i + 1}"><img src="${escUrl(img)}" alt=""></button>`).join('')}</div>` : ''}
                 </div>
                 <div class="pd-info">
-                    ${cat ? `<a class="pd-cat" href="#" onclick="homeBrowseCategory('${escJs(cat.id)}');return false">${esc(categoryLabel(cat))}</a>` : ''}
-                    <h1>${esc(p.name)}</h1>
+                    ${cat ? `<a class="pd-cat" href="${categoryHref(cat)}" onclick="homeBrowseCategory('${escJs(cat.id)}');return false">${esc(categoryLabel(cat))}</a>` : ''}
+                    <h1>${esc(SEO.tidyName(p.name))}</h1>
                     <p class="pd-price">${_price(p.price)}</p>
                     <p class="stock stock-${stock[0]}">${esc(stock[1])}</p>
                     ${ok ? `

@@ -1,20 +1,58 @@
 {
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
+      "source": "/products",
+      "destination": "/api/page?type=all"
+    },
+    {
+      "source": "/product/:key",
+      "destination": "/api/page?type=product&key=:key"
+    },
+    {
+      "source": "/category/:key",
+      "destination": "/api/page?type=category&key=:key"
+    },
+    {
+      "source": "/shop/:key",
+      "destination": "/api/page?type=topic&key=:key"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/api/page"
+    }
   ],
   "headers": [
     {
       "source": "/sw.js",
       "headers": [
-        { "key": "Cache-Control", "value": "no-cache" },
-        { "key": "Service-Worker-Allowed", "value": "/" }
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        },
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/"
+        }
       ]
     },
     {
       "source": "/manifest.json",
       "headers": [
-        { "key": "Content-Type", "value": "application/manifest+json" }
+        {
+          "key": "Content-Type",
+          "value": "application/manifest+json"
+        }
       ]
     }
-  ]
+  ],
+  "functions": {
+    "api/*.js": {
+      "includeFiles": "{index.html,supabase-config.js}",
+      "maxDuration": 20
+    }
+  }
 }

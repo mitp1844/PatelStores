@@ -50,33 +50,10 @@ function icon(name, size = 20) {
     return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 }
 
-/**
- * Short, tidy category names for the shop. Stored names are not changed, so
- * admin is unaffected. Names not listed here are shown as typed, with
- * ALL-CAPS ones converted to normal capitals.
- */
-const CATEGORY_LABELS = {
-    'TEA,COFFEE,DRINKING CHOCOLATE,COCOA POWDER,CREAMS': 'Tea & Coffee',
-    'INDIAN BEANS AND PULSE,PROTIN BEANS': 'Indian Beans & Pulses',
-    'CLEANING & TOILETRY ITEMS': 'Cleaning & Toiletries',
-    "WINE 'S & CHAMPAGNES": 'Wine & Champagne',
-    'POOJA,PRAYER ,SPIRITUAL,FASTIVAL ,DECORATION ITEMS': 'Pooja & Festival',
-    'RANGOLI & HOLI FASTIVALS COLOURS': 'Rangoli & Holi Colours',
-    'BEER,RUM,WHISKEY,VODKA,GIN & ALCOHOLIC FLAVOUR BEVERAGES': 'Beer & Spirits',
-    'INDIAN DRY FRUITS, NUTS AND SEEDS': 'Dry Fruits & Nuts',
-    'INDIAN FLOUR, ATTA (WHOLE WHEAT, BAKING,CAKE FLOUR,MAIZE,CASAVA, ETC....)': 'Flour & Atta',
-    'INDIAN LENTILS AND RICE': 'Lentils & Rice',
-    'SWEETS, CHOCOLATE & CANDY': 'Sweets & Chocolate',
-    'SAUCE,SEASONING,KETCHUP,MAYONISE,VINEGAR,FLAVORED WATER,JAM,CHILLI SAUCE': 'Sauces & Jams',
-    'OIL,COOKING OIL,SUNFLOWER,OLIVE,AVOCODO,PUMPKIN,PALMOLIVE ,COCONUT ETC....': 'Cooking Oil'
-};
-function categoryLabel(cat) {
-    if (!cat) return '';
-    const raw = String(cat.name ?? '').replace(/\s+/g, ' ').trim();
-    const mapped = CATEGORY_LABELS[raw.toUpperCase()];
-    if (mapped) return mapped;
-    return raw === raw.toUpperCase() ? raw.toLowerCase().replace(/(^|[\s&,(])([a-z])/g, (m, a, b) => a + b.toUpperCase()) : raw;
-}
+/** Tidy category names and page addresses live in seo.js, which the server pages share. */
+const categoryLabel = SEO.categoryLabel;
+const categoryHref = c => esc(SEO.categoryPath(c));
+const productHref = p => esc(SEO.productPath(p));
 
 /**
  * Ask Supabase for a resized copy of an uploaded photo. Used for the home page
@@ -104,7 +81,7 @@ function renderShopHeader(user, isDriver) {
     nav.dataset.key = key;
 
     const brand = (route) => `
-        <a class="sh-brand" href="#" onclick="navigate('${route}');return false" aria-label="Patel Stores home">
+        <a class="sh-brand" href="/" onclick="navigate('${route}');return false" aria-label="Patel Stores home">
             <span class="logo-mark">P</span><span class="sh-name">Patel Stores</span>
         </a>`;
 
@@ -138,8 +115,8 @@ function renderShopHeader(user, isDriver) {
             </div>
         </div>
         <div class="sh-sub"><div>
-            <a href="#" onclick="homeBrowseAll();return false"><b>All products</b></a>
-            ${cats.slice(0, 12).map(c => `<a href="#" onclick="homeBrowseCategory('${escJs(c.id)}');return false">${esc(categoryLabel(c))}</a>`).join('')}
+            <a href="/products" onclick="homeBrowseAll();return false"><b>All products</b></a>
+            ${cats.slice(0, 12).map(c => `<a href="${categoryHref(c)}" onclick="homeBrowseCategory('${escJs(c.id)}');return false">${esc(categoryLabel(c))}</a>`).join('')}
         </div></div>`;
 }
 
@@ -537,7 +514,7 @@ let _logoDataUrl = null;
 async function _getLogoDataUrl() {
     if (_logoDataUrl) return _logoDataUrl;
     try {
-        const res = await fetch('icons/icon-512x512.png');
+        const res = await fetch('/icons/icon-512x512.png');
         const blob = await res.blob();
         _logoDataUrl = await new Promise((resolve, reject) => {
             const reader = new FileReader();

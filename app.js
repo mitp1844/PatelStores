@@ -5,7 +5,8 @@
 document.addEventListener('DOMContentLoaded', async () => {
     // Show loading state
     const container = document.getElementById('page-container');
-    container.innerHTML = '<div class="wrap skel" role="status" aria-label="Loading Patel Stores"><i class="s-hero"></i><div class="grid">' + '<i></i>'.repeat(10) + '</div></div>';
+    // Product and category pages arrive with their content already in place; keep it visible while loading
+    if (!container.dataset.ssr) container.innerHTML = '<div class="wrap skel" role="status" aria-label="Loading Patel Stores"><i class="s-hero"></i><div class="grid">' + '<i></i>'.repeat(10) + '</div></div>';
 
     try {
         // Initialize store — fetch all data from Supabase
@@ -21,40 +22,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 if (user) {
         if (user.role === 'admin') { Store.subscribeToOrders(handleNewOrderAlert); navigate('admin'); }
         else if (user.role === 'driver') navigate('driver');
-        else {
-            // Restore last visited page on refresh
-            try {
-                const saved = localStorage.getItem('patel_last_route');
-                if (saved) {
-                    const { route, params } = JSON.parse(saved);
-                    navigate(route, params);
-                } else {
-                    navigate('home');
-                }
-            } catch(e) {
-                navigate('home');
-            }
-            maybeShowFlyerPopup();
-        }
+        else { openStartPage(); maybeShowFlyerPopup(); }
     } else {
-        // Restore last visited page for guests too
-        try {
-            const saved = localStorage.getItem('patel_last_route');
-            if (saved) {
-                const { route, params } = JSON.parse(saved);
-                // Only restore customer-facing pages for guests
-                const guestRoutes = ['home','store','product','cart','login','register'];
-                if (guestRoutes.includes(route)) {
-                    navigate(route, params);
-                } else {
-                    navigate('home');
-                }
-            } else {
-                navigate('home');
-            }
-        } catch(e) {
-            navigate('home');
-        }
+        openStartPage();
         maybeShowFlyerPopup();
     }
 });
+
+/** Open the page in the web address. Cart, checkout and similar pages have no address of their own, so a refresh restores those. */
+function openStartPage() {
+    const fromUrl = routeFromUrl();
+    if (fromUrl) return navigate(fromUrl.route, fromUrl.params);
+    const routesToRestore = Store.getCurrentUser() ? ['cart', 'checkout', 'my-orders', 'order-success'] : ['cart', 'login', 'register'];
+    try {
+        const { route, params } = JSON.parse(localStorage.getItem('patel_last_route')) || {};
+        if (routesToRestore.includes(route)) return navigate(route, params);
+    } catch (e) {}
+    navigate('home');
+}
