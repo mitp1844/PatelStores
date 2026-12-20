@@ -42,27 +42,30 @@
 @media (max-width: 700px) { [data-fest="christmas"] .sh-bar { padding-top: 16px; } [data-fest="christmas"] .sh-brand .logo-mark { padding-top: 6px; font-size: 1.2rem; } }
 
 /* Santa flies across, leaves, then comes back the other way */
-.sky { position: relative; height: 136px; overflow: hidden; margin-bottom: -8px; background:
+.sky { position: relative; height: 178px; overflow: hidden; margin-bottom: -8px; background:
     radial-gradient(circle 17px at 86% 34px, #FFF6DC 94%, transparent), radial-gradient(circle 90px at 86% 34px, rgba(255, 240, 200, .32), transparent),
     radial-gradient(circle 1.5px at 7% 26px, #fff 60%, transparent), radial-gradient(circle 1px at 15% 62px, #fff 60%, transparent), radial-gradient(circle 1.5px at 24% 18px, #fff 60%, transparent), radial-gradient(circle 1px at 33% 48px, #fff 60%, transparent), radial-gradient(circle 1.5px at 43% 24px, #fff 60%, transparent), radial-gradient(circle 1px at 52% 70px, #fff 60%, transparent), radial-gradient(circle 1.5px at 61% 20px, #fff 60%, transparent), radial-gradient(circle 1px at 70% 50px, #fff 60%, transparent), radial-gradient(circle 1.5px at 78% 66px, #fff 60%, transparent), radial-gradient(circle 1px at 95% 74px, #fff 60%, transparent),
     linear-gradient(#10234A, #35568A); }
 .sky::before, .sky::after { content: ""; position: absolute; border-radius: 50%; }
-.sky::before { left: 34%; width: 90%; height: 150px; top: 100px; background: #C9D9E8; }
-.sky::after { left: -20%; width: 115%; height: 190px; top: 108px; background: var(--page); box-shadow: 74vw 5px 0 var(--page); }
-.santa { position: absolute; left: 0; top: 4px; width: 290px; z-index: 1; will-change: transform; animation: santa-trip 32s linear -1s infinite; }
-.santa i { display: block; aspect-ratio: 600 / 232; background: url(/festival/santa-sleigh.webp) 0 0 / 800% 100% no-repeat; animation: santa-run .72s steps(8) infinite, santa-bob 2.6s ease-in-out infinite alternate; }
+.sky::before { left: 34%; width: 90%; height: 150px; top: 142px; background: #C9D9E8; }
+.sky::after { left: -20%; width: 115%; height: 190px; top: 150px; background: var(--page); box-shadow: 74vw 5px 0 var(--page); }
+.santa { --trip: 34s; position: absolute; left: 0; top: 3px; width: 450px; z-index: 1; will-change: transform; animation: santa-trip var(--trip) linear -1s infinite; }
+.santa i { display: block; position: relative; aspect-ratio: 840 / 300; background: url(/festival/santa-sleigh.webp?4) 0 0 / 46.667% 200% no-repeat; animation: santa-side var(--trip) step-end -1s infinite, santa-bob 2.6s ease-in-out infinite alternate; }
+.santa i::after { content: ""; position: absolute; left: 46.19%; top: 0; width: 53.81%; height: 100%; background: url(/festival/reindeer.webp?2) 0 0 / 800% 100% no-repeat; animation: santa-run .72s steps(8) infinite; }
 @keyframes santa-trip {
     0% { transform: translateX(-105%); } 42% { transform: translateX(100vw); }
     50% { transform: translateX(100vw) scaleX(-1); } 92%, 100% { transform: translateX(-105%) scaleX(-1); }
 }
+/* the second picture has the labels and name the right way round for the trip back */
+@keyframes santa-side { 46% { background-position: 0 100%; } }
 @keyframes santa-run { to { background-position-x: 114.2857%; } }
 @keyframes santa-bob { from { translate: 0 5px; rotate: 1deg; } to { translate: 0 -2px; rotate: -2deg; } }
 @media (max-width: 700px) {
-    .sky { height: 100px; margin-bottom: -4px; }
-    .sky::before { top: 76px; height: 80px; } .sky::after { top: 82px; height: 100px; }
-    .santa { width: 196px; animation-duration: 22s; }
+    .sky { height: 124px; margin-bottom: -4px; }
+    .sky::before { top: 100px; height: 80px; } .sky::after { top: 106px; height: 100px; }
+    .santa { --trip: 24s; width: 290px; }
 }
-@media (prefers-reduced-motion: reduce) { .santa, .santa i { animation: none; } .santa { left: calc(50% - 145px); } }
+@media (prefers-reduced-motion: reduce) { .santa, .santa i, .santa i::after { animation: none; } .santa { left: max(0px, calc(50% - 225px)); } }
 
 /* Admin → Settings */
 .fest-card { max-width: 720px; }
