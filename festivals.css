@@ -2,7 +2,7 @@
    PATEL STORES — Festival looks (see festivals.js)
    ═══════════════════════════════════════════ */
 .bn-fest { --b: var(--fb); --t: var(--fi); }
-.bn-fest .bn-art { position: absolute; left: 47%; top: 0; width: 50%; height: calc(100% - 112px); overflow: visible; }
+.bn-fest .bn-art { position: absolute; left: 43%; top: 0; width: 46%; height: 100%; overflow: visible; }
 .shop .bn-fest .bn-text .btn { background: #FFB71B; color: #151816; }
 .shop .bn-fest .bn-text .btn:hover { background: #F2A400; color: #151816; }
 .bn.fest .bn-in { border-top: 18px solid transparent; }
@@ -10,7 +10,7 @@
 .shop .fest-row { background: var(--head); color: #fff; }
 .shop .fest-row h2, .shop .fest-row .pc :not(.btn, .add, .add *, .btn *) { color: #fff; }
 .fest-quiet { background: #17191B; color: #fff; text-align: center; padding: 14px 20px; font-size: 1.0625rem; }
-.shop .nav small, .shop .footer, .shop .quad-info { color: rgba(255, 255, 255, .84); }
+.shop .nav small, .shop .footer { color: rgba(255, 255, 255, .84); }
 
 .fx-flame { transform-box: fill-box; transform-origin: 50% 90%; animation: fx-flame 1.7s ease-in-out infinite alternate; }
 .fx-twinkle > :nth-child(odd) { animation: fx-twinkle 2.4s ease-in-out infinite alternate; }
@@ -20,11 +20,26 @@
 @media (prefers-reduced-motion: reduce) { .fx-flame, .fx-twinkle > :nth-child(n) { animation: none; } }
 
 @media (max-width: 700px) {
-    .bn-fest .bn-art { left: 0; top: 212px; width: 100%; height: 182px; }
+    .bn-fest .bn-art { left: 0; top: 214px; width: 100%; height: 190px; }
     .bn.fest .bn-in { border-top-width: 14px; }
     .fest-strip { background-size: auto 30px; height: 30px; }
     .shop .bn-fest .bn-text h1, .shop .bn-fest .bn-text h2 { font-size: 1.75rem; }
 }
+
+/* Photo-style banner */
+.bn-real img { position: absolute; left: 0; top: -18px; width: 100%; height: calc(100% + 18px); object-fit: cover; object-position: 100% 30%; }
+.bn-slide:has(.bn-real) .bn-in { max-width: none; }
+.fest-strip[style*="/festival/"] { height: 64px; background-size: auto 64px; }
+@media (max-width: 700px) {
+    .bn-real img { top: -14px; height: calc(100% + 14px); object-position: 50% 100%; }
+    .fest-strip[style*="/festival/"] { height: 50px; background-size: auto 50px; }
+}
+
+/* Santa hat on the P */
+[data-fest="christmas"] .sh-bar { padding-top: 20px; }
+[data-fest="christmas"] .sh-brand .logo-mark { position: relative; padding-top: 7px; font-size: 1.35rem; line-height: 1; }
+[data-fest="christmas"] .sh-brand .logo-mark::after { content: ""; position: absolute; left: -20%; top: -50%; width: 92%; aspect-ratio: 200 / 170; background: url(/festival/santa-hat.svg) 0 0 / 100% 100% no-repeat; transform: rotate(-14deg); filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .4)); pointer-events: none; }
+@media (max-width: 700px) { [data-fest="christmas"] .sh-bar { padding-top: 16px; } [data-fest="christmas"] .sh-brand .logo-mark { padding-top: 6px; font-size: 1.2rem; } }
 
 /* Admin → Settings */
 .fest-card { max-width: 720px; }
@@ -33,7 +48,8 @@
 .fest-fields .form-input { margin-top: 6px; width: 100%; }
 .fest-demo { position: relative; overflow: hidden; border-radius: 14px; background: var(--fb); color: var(--fi); height: 210px; }
 .fest-demo .fest-strip { background-size: auto 30px; }
-.fest-demo p { position: relative; margin: 0; padding: 56px 0 0 22px; width: 46%; font-family: 'Red Hat Display', sans-serif; font-size: 1.5rem; font-weight: 800; line-height: 1.1; }
+.fest-demo .bn-real img { top: 0; height: 100%; }
+.fest-demo p { position: relative; z-index: 1; margin: 0; padding: 56px 0 0 22px; width: 46%; font-family: 'Red Hat Display', sans-serif; font-size: 1.5rem; font-weight: 800; line-height: 1.1; }
 .fest-demo svg { position: absolute; right: 0; bottom: 0; width: 56%; height: 92%; overflow: visible; }
 .fest-demo.plain { display: grid; place-items: center; background: #2B2F33; color: #fff; padding: 20px; text-align: center; height: auto; }
 .fest-dates { list-style: none; padding: 0; margin: 10px 0 0; }

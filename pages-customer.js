@@ -95,7 +95,7 @@ function renderHome() {
     if (routeParams.cat || routeParams.q || routeParams.all || routeParams.topic) return renderBrowse();
 
     const search = document.getElementById('home-search');
-    if (search) { search.value = ''; document.getElementById('search-cat').value = ''; }
+    if (search) { search.value = ''; }
 
     const products = Store.getProducts();
     const cats = _activeCategories();
@@ -114,8 +114,14 @@ function renderHome() {
             <div class="row-head"><h2>${esc(title)}</h2>${link || ''}</div>
             <div class="row-track">${items.map(shopCard).join('')}</div>
         </section>`;
-    const catRow = c => row(categoryLabel(c), [...byCat[c.id]].sort((a, b) => _isAvailable(b) - _isAvailable(a)).slice(0, 12),
-        `<a href="${categoryHref(c)}" onclick="homeBrowseCategory('${escJs(c.id)}');return false" aria-label="See all ${esc(categoryLabel(c))}">See all ${byCat[c.id].length}</a>`);
+    // A category row starts with its own coloured sign, like the one over a shop aisle
+    const catRow = c => `
+        <section class="lane">
+            <a class="lane-sign" href="${categoryHref(c)}" onclick="homeBrowseCategory('${escJs(c.id)}');return false">
+                <h2>${esc(categoryLabel(c))}</h2><span>See all ${byCat[c.id].length}${icon('right', 20)}</span>
+            </a>
+            <div class="row-track">${[...byCat[c.id]].sort((a, b) => _isAvailable(b) - _isAvailable(a)).slice(0, 12).map(shopCard).join('')}</div>
+        </section>`;
     const user = Store.getCurrentUser();
     const slides = _bannerSlides(photos, cats, products.length);
     // Festival look: its own first slide, a strip under the header and a row of matching products
@@ -143,32 +149,32 @@ function renderHome() {
                     </div>
                 </div>`).join('')}
             </div>
-            <button class="bn-arrow bn-prev" onclick="_bannerGo(-1,true)" aria-label="Previous banner">${icon('left', 26)}</button>
-            <button class="bn-arrow bn-next" onclick="_bannerGo(1,true)" aria-label="Next banner">${icon('right', 26)}</button>
+            <button class="bn-arrow bn-prev" onclick="_bannerGo(-1,true)" aria-label="Previous banner">${icon('left', 22)}</button>
+            <button class="bn-arrow bn-next" onclick="_bannerGo(1,true)" aria-label="Next banner">${icon('right', 22)}</button>
             <div class="bn-dots" aria-hidden="true">${slides.map((s, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
         </section>
 
         <div class="wrap home">
-            <div class="quads">
+            <ul class="facts">
+                <li>${icon('truck', 24)}<span><b>${formatRWF(Store.getDeliveryFee())}</b> delivery in Kigali</span></li>
+                <li>${icon('mobile', 24)}<span><b>MTN MoMo or cash</b>, now or at the door</span></li>
+                <li>${icon('clock', 24)}<span><b>Open every day</b> from 8AM</span></li>
+            </ul>
+
+            <h2 class="aisles-title">Shop by aisle</h2>
+            <div class="aisles">
                 ${_categoryGroups(cats).map(([title, list]) => `
-                    <section class="quad"><h2>${esc(title)}</h2><div>${list.map(_categoryTile).join('')}</div></section>`).join('')}
-                <section class="quad quad-info">
-                    <h2>Order today</h2>
-                    <ul>
-                        <li>${icon('truck', 24)}<span><b>${formatRWF(Store.getDeliveryFee())} delivery</b>on every order in Kigali</span></li>
-                        <li>${icon('mobile', 24)}<span><b>MTN MoMo or cash</b>pay now or when it arrives</span></li>
-                        <li>${icon('clock', 24)}<span><b>Open every day</b>from 8AM</span></li>
-                    </ul>
-                </section>
-                <section class="quad quad-me">
-                    ${user ? `<h2>Welcome back</h2><p>Check where your orders are, or order something new.</p><button class="btn btn-lg" onclick="navigate('my-orders')">My orders</button>`
-                           : `<h2>Sign in to check out faster</h2><p>We’ll fill in your address and phone, and keep your orders in one place.</p><button class="btn btn-lg" onclick="navigate('login')">Sign in</button><a href="#" onclick="navigate('register');return false">Create an account</a>`}
-                </section>
+                    <section class="aisle"><h3>${esc(title)}</h3><div>${list.map(_categoryTile).join('')}</div></section>`).join('')}
             </div>
 
             ${festItems.length ? row(look.row, festItems).replace('class="row"', 'class="row fest-row"') : ''}
             ${featured.length ? row('Featured picks', featured) : ''}
             ${cats.slice(0, 3).map(catRow).join('')}
+
+            <section class="hello">
+                ${user ? `<h2>Welcome back</h2><p>See where your orders are.</p><button class="btn btn-lg" onclick="navigate('my-orders')">My orders</button>`
+                       : `<h2>Sign in to check out faster</h2><p>We’ll fill in your address and phone, and keep your orders in one place.</p><button class="btn btn-lg" onclick="navigate('login')">Sign in</button><a href="#" onclick="navigate('register');return false">Create an account</a>`}
+            </section>
 
             <section class="shops">
                 <h2>Our three shops</h2>
@@ -214,8 +220,7 @@ function homeBrowseTopic(slug) { navigate('home', { topic: slug }); }
 /** Called as the customer types in the header search, on any page. */
 function filterHomeProducts() {
     const q = document.getElementById('home-search').value.trim();
-    const cat = document.getElementById('search-cat').value;
-    const params = cat ? { q, cat } : { q };
+    const params = { q }; // always the whole shop
     const searching = currentRoute === 'home' && routeParams.q;
     if (!q) { if (searching) navigate('home'); return; }
     if (!searching) return navigate('home', params);
@@ -249,8 +254,6 @@ function renderBrowse() {
     const title = topic ? `${topic.name}${topic.aka ? ` (${topic.aka})` : ''} in Kigali` : routeParams.q ? `“${routeParams.q}”${current ? ' in ' + categoryLabel(current) : ''}` : current ? categoryLabel(current) : 'All products';
     const search = document.getElementById('home-search');
     if (search && document.activeElement !== search) search.value = routeParams.q || '';
-    const scope = document.getElementById('search-cat');
-    if (scope) scope.value = routeParams.cat || '';
 
     _resultShown = PAGE_SIZE;
     _resultList = _findProducts();

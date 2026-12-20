@@ -96,13 +96,8 @@ function renderShopHeader(user, isDriver) {
     nav.innerHTML = `
         <div class="sh-bar">
             ${brand('home')}
-            <div class="sh-place">${icon('pin')}<span><small>Delivering in</small><b>Kigali</b></span></div>
             <form class="sh-search" role="search" onsubmit="filterHomeProducts();document.getElementById('home-search').blur();return false">
-                <select id="search-cat" aria-label="Search in" onchange="filterHomeProducts()">
-                    <option value="">All</option>
-                    ${cats.map(c => `<option value="${esc(c.id)}">${esc(categoryLabel(c))}</option>`).join('')}
-                </select>
-                <input type="search" id="home-search" placeholder="Search Patel Stores" aria-label="Search products"
+                <input type="search" id="home-search" placeholder="Search rice, spices, soap..." aria-label="Search products"
                     autocomplete="off" enterkeyhint="search" oninput="filterHomeProducts()">
                 <button class="sh-go" aria-label="Search">${icon('search', 22)}</button>
             </form>
@@ -207,7 +202,7 @@ function updateNav() {
 
     renderShopHeader(user, isDriver);
     const search = document.getElementById('home-search');
-    if (search && currentRoute !== 'home') { search.value = ''; search.blur(); document.getElementById('search-cat').value = ''; }
+    if (search && currentRoute !== 'home') { search.value = ''; search.blur(); }
     updateCartBadges();
 }
 

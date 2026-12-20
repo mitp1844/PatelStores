@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 170"><defs>
+<linearGradient id="r" x1=".1" y1=".1" x2=".95" y2=".9"><stop offset="0" stop-color="#ff5a4f"/><stop offset=".35" stop-color="#dd1b22"/><stop offset=".75" stop-color="#a50d17"/><stop offset="1" stop-color="#6f0810"/></linearGradient>
+<radialGradient id="w" cx=".38" cy=".28" r=".85"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#f1f2f5"/><stop offset="1" stop-color="#b5bac6"/></radialGradient>
+<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#f3f4f7"/><stop offset="1" stop-color="#aab0bd"/></linearGradient>
+<filter id="f" x="-20%" y="-30%" width="140%" height="160%"><feTurbulence type="fractalNoise" baseFrequency=".11" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="11"/></filter>
+<filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5"/></filter>
+<clipPath id="c"><path id="h" d="M30 128C32 70 66 20 112 14C150 10 176 40 180 92C168 74 154 66 142 66C158 88 164 108 164 128Z"/></clipPath></defs>
+<path d="M30 128C32 70 66 20 112 14C150 10 176 40 180 92C168 74 154 66 142 66C158 88 164 108 164 128Z" fill="url(#r)"/>
+<g clip-path="url(#c)"><path d="M146 62C118 52 104 66 94 92M142 66C128 74 122 96 126 130M62 128C62 96 74 66 96 46" stroke="#5c060d" stroke-width="10" opacity=".55" fill="none" filter="url(#s)"/><path d="M52 112C56 76 76 42 108 28" stroke="#ff9a8e" stroke-width="9" opacity=".7" fill="none" filter="url(#s)"/></g>
+<g filter="url(#f)"><rect x="14" y="112" width="166" height="40" rx="20" fill="url(#b)"/><circle cx="181" cy="104" r="20" fill="url(#w)"/></g></svg>

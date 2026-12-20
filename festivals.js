@@ -2,7 +2,7 @@
 // PATEL STORES — Festival looks for the shop
 // The right look switches on by itself for each date below and the normal look
 // returns afterwards. Admin → Settings can turn looks off or choose one by hand.
-// All pictures are drawn here in code, so they load instantly on slow phones.
+// Most pictures are drawn here in code; the photo-style ones are small files in /festival.
 // ═══════════════════════════════════════════
 const FEST = (() => {
     // ── Dates ──
@@ -71,11 +71,8 @@ const FEST = (() => {
     const diya = (x, y, s) => at(x, y, s, `<g class="fx-flame">${dot(0, -34, 34, '#FFB938', .22)}<path d="M0-58C15-36 13-20 0-17C-13-20-15-36 0-58" fill="#FF9A1A"/><path d="M0-44C7-32 6-22 0-20C-6-22-7-32 0-44" fill="#FFF0B0"/></g><path d="M-44-16Q0-2 44-16Q38 22 0 22T-44-16" fill="#C4491B"/><ellipse cy="-16" rx="44" ry="8" fill="#8E2F0D"/><path d="M-32 4Q0 17 32 4" stroke="#FFC845" stroke-width="4" stroke-dasharray="1 9" stroke-linecap="round" fill="none"/>`);
     const burst = (x, y, r, c) => `<g transform="translate(${x} ${y})" stroke="${c}" stroke-width="3" stroke-linecap="round">${each(14, i => `<path d="M0 ${-r * .35}V${-r * (i % 2 ? .78 : 1)}" transform="rotate(${i * 360 / 14})"/>`)}</g>`;
     const kite = (x, y, s, a, b, r) => at(x, y, s, `<path d="M0 60Q26 130-14 190T4 420" stroke="${b}" stroke-width="1.6" fill="none" opacity=".7"/><path d="M0-62L48 0L0 60L-48 0Z" fill="${a}"/><path d="M0-62L48 0H0ZM0 60L-48 0H0Z" fill="${b}"/><path d="M-13 78L0 60L13 78Z" fill="${a}"/>`, r);
-    const snow = n => each(n, i => dot((i * 617) % 1000 - 40, (i * i * 37) % 307, 2 + i % 3, '#fff', .75));
     const skyStars = n => each(n, i => dot((i * 223) % 1900 - 1000, (i * 61) % 200, 1.2 + i % 2, '#fff', .7));
 
-    const fir = (x, y, s, c, d) => at(x, y, s, `<rect x="-9" y="-12" width="18" height="18" fill="#6B3F22"/>${[[0, 78, 84], [-52, 64, 76], [-100, 48, 66]].map(([b, w, h], i) => `<path d="M0 ${b - h - 10}L${w} ${b - 10}Q${w / 2} ${b + 4} 0 ${b - 4}T${-w} ${b - 10}Z" fill="${i % 2 ? d : c}"/>`).join('')}`);
-    const gift = (x, y, w, h, c, r) => `<g transform="translate(${x} ${y})"><rect width="${w}" height="${h}" y="${-h}" rx="4" fill="${c}"/><rect x="${w / 2 - 6}" y="${-h}" width="12" height="${h}" fill="${r}"/><rect x="-4" y="${-h - 4}" width="${w + 8}" height="15" rx="4" fill="${c}"/><rect x="${w / 2 - 6}" y="${-h - 4}" width="12" height="15" fill="${r}"/><path d="M${w / 2} ${-h - 4}c-30-30-36 2 0 0c36 2 30-30 0 0" fill="none" stroke="${r}" stroke-width="6"/></g>`;
     const egg = (x, y, s, c, d, r) => at(x, y, s, `<path d="M0-66C34-66 48-18 48 10C48 44 26 60 0 60S-48 44-48 10C-48-18-34-66 0-66" fill="${c}"/><path d="M-46-4l15-13 15 13 16-13 16 13 15-13 15 13" stroke="${d}" stroke-width="8" fill="none" stroke-linejoin="round"/>${each(5, i => dot(-32 + i * 16, 22, 5, d))}`, r);
     const heap = (x, y, s, c) => at(x, y, s, `<path d="M-50-18Q-14-70 0-72T50-18Z" fill="${c}"/><path d="M-60-20H60Q52 26 0 26T-60-20" fill="#B9772E"/><rect x="-63" y="-25" width="126" height="9" rx="4" fill="#D99A48"/>`);
     const cloud = (x, y, s, c) => at(x, y, s, `<g fill="${c}">${[[0, 0, 56], [-50, 14, 38], [48, 20, 42], [-18, -42, 36], [34, -34, 32], [-74, -22, 14], [84, -18, 12], [10, -88, 10], [-52, -62, 8], [70, -64, 9], [-96, 30, 8]].map(([a, b, r]) => `<circle cx="${a}" cy="${b}" r="${r}"/>`).join('')}</g>`);
@@ -91,13 +88,6 @@ const FEST = (() => {
     const TRI = ['#FF8A1E', '#FFFFFF', '#158443', '#FFF6E8', '#FF8A1E'];
 
     const SCENES = {
-        christmas: () => snow(60) + ground('#A9CDD3', 290) + fir(40, 320, .9, '#1C6B4E', '#23805C') + fir(650, 322, 1.05, '#1C6B4E', '#23805C') + fir(140, 330, .6, '#2A8F68', '#1F7856') + ground('#DCEDF1', 322)
-            + fir(350, 344, 1.75, '#178451', '#1F9A60') + star(350, 34, 26, '#FFC531')
-            + `<g class="fx-twinkle">${[[350, 92, 0], [320, 128, 1], [382, 140, 2], [292, 190, 2], [348, 178, 3], [402, 196, 0], [270, 236, 1], [326, 238, 0], [384, 244, 1], [432, 238, 3], [244, 300, 3], [300, 296, 2], [356, 302, 1], [412, 298, 0], [460, 298, 2]].map(([x, y, c]) => dot(x, y, 8.5, ['#E8352B', '#FFC531', '#FFFFFF', '#63C7F2'][c])).join('')}</g>`
-            + gift(206, 350, 74, 52, '#D7263D', '#FFE08A') + gift(436, 352, 88, 66, '#FFB71B', '#C21E32') + gift(292, 362, 58, 36, '#2B86C5', '#fff'),
-        diwali: () => skyStars(40) + burst(90, 110, 56, '#FFD45E') + burst(610, 100, 66, '#FF7AB8') + burst(520, 40, 34, '#7FE3FF')
-            + rangoli(350, 318, 232, ['#FF7A1A', '#7A1B86', '#FFC531', '#D61C73', '#FFF3DC']) + ground('#22082F', 326)
-            + diya(350, 338, 1.6) + diya(210, 346, 1.05) + diya(490, 346, 1.05) + diya(90, 350, .8) + diya(610, 350, .8) + each(9, i => diya(-60 - i * 110, 352, .6)) + each(9, i => diya(740 + i * 110, 352, .6)),
         newyear: () => skyStars(50) + burst(130, 120, 74, '#FFC531') + burst(350, 84, 92, '#FF6B8A') + burst(580, 126, 78, '#6FE0FF') + burst(240, 40, 40, '#fff') + burst(480, 36, 36, '#FFE08A') + hills('#16305E', '#0F2349')
             + `<clipPath id="fx-dome"><path d="M232 304A118 100 0 0 1 468 304Z"/></clipPath><g clip-path="url(#fx-dome)"><rect x="220" y="190" width="260" height="130" fill="#243F78"/>${each(9, i => `<path d="M${180 + i * 34} 320Q${240 + i * 34} 250 ${250 + i * 34} 190" stroke="${['#FFC531', '#FF6B8A', '#6FE0FF'][i % 3]}" stroke-width="9" fill="none"/>`)}</g>` + ground('#0A1735', 312)
             + `<g class="fx-twinkle">${each(46, i => dot((i * 181) % 1800 - 900, 322 + (i * 37) % 48, 2.6, '#FFD97A'))}</g>`,
@@ -120,8 +110,9 @@ const FEST = (() => {
     // ── Strip that hangs under the header ──
     const uri = (w, h, body) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`)}")`;
     const STRIPS = {
-        lights: () => uri(160, 40, `<path d="M0 3Q80 34 160 3" stroke="#0A2A20" stroke-width="3" fill="none"/>${[[14, 9, '#FFC531'], [47, 17, '#E8352B'], [80, 20, '#63C7F2'], [113, 17, '#FFFFFF'], [146, 9, '#52C26A']].map(([x, y, c]) => `<rect x="${x - 3}" y="${y - 3}" width="6" height="6" fill="#0A2A20"/><ellipse cx="${x}" cy="${y + 9}" rx="6" ry="8.5" fill="${c}"/>`).join('')}`),
-        flowers: () => uri(168, 40, `${each(8, i => { const x = 10.5 + i * 21; return marigold(x, 5 + 15 * Math.sin(Math.PI * x / 168), .62, i % 2 ? '#FFC531' : '#FF8A14', i % 2 ? '#EFA100' : '#D85A00'); })}<path d="M0 8q-9 14 0 28q9-14 0-28M168 8q-9 14 0 28q9-14 0-28" fill="#2F8F3B"/>`),
+        garland: () => 'url(/festival/christmas-garland.webp)',
+        lights: () => 'url(/festival/fairy-lights.webp)',
+        flowers: () => 'url(/festival/marigold-garland.webp)',
         flags: c => uri(c.length * 34, 40, `<path d="M0 2H${c.length * 34}" stroke="#fff" stroke-width="3"/>${c.map((k, i) => `<path d="M${i * 34 + 3} 2H${i * 34 + 31}L${i * 34 + 17} 32Z" fill="${k}"/>`).join('')}`),
         imigongo: () => uri(48, 40, `<rect width="48" height="26" fill="#1C1512"/><path d="M0 22L24 2L48 22V26H42L24 11L6 26H0Z" fill="#F6EFE2"/><path d="M14 26L24 17L34 26Z" fill="#A8321C"/>`)
     };
@@ -130,7 +121,7 @@ const FEST = (() => {
     const C = { sweets: 'sweets-chocolate-candy', pooja: 'pooja-prayer-spiritual-fastival-decoration-items', rangoli: 'rangoli-holi-fastivals-colours', spices: 'indian-spices', flour: 'indian-flour-atta-whole-wheat-baking-cake-flour-maize-casava-etc', nuts: 'indian-dry-fruits-nuts-and-seeds', dairy: 'dairy', snacks: 'snacks', juices: 'juices', bakery: 'bakery', rice: 'indian-lentils-and-rice', drinks: 'beverages', tea: 'tea-coffee-drinking-chocolate-cocoa-powder-creams', meat: 'meat', fruit: 'fruits-veg', grains: 'grains', beans: 'indian-beans-and-pulse-protin-beans' };
     const RW = [C.tea, C.fruit, C.beans, C.drinks], INDIA = [C.spices, C.rice, C.flour, C.snacks];
     const LOOKS = {
-        christmas: { name: 'Christmas', title: 'Merry Christmas from Patel Stores', text: 'Chocolates, bakes, juice and everything for Christmas lunch.', btn: 'Shop sweets and chocolate', cats: [C.sweets, C.juices, C.bakery, C.meat], row: 'For your Christmas table', scene: 'christmas', strip: 'lights', head: '#8E1520', head2: '#6E0E18', bg: '#0E4A3A', ink: '#fff', page: '#EAF0EC' },
+        christmas: { name: 'Christmas', title: 'Merry Christmas from Patel Stores', text: 'Chocolates, bakes, juice and everything for Christmas lunch.', btn: 'Shop sweets and chocolate', cats: [C.sweets, C.juices, C.bakery, C.meat], row: 'For your Christmas table', photo: 'christmas', strip: 'garland', head: '#8E1520', head2: '#6E0E18', bg: '#07291F', ink: '#fff', page: '#EAF0EC' },
         newyear: { name: 'New Year', title: y => `Happy New Year ${y}`, text: 'Thank you for shopping with us. Snacks, sweets and drinks for the party.', btn: 'Shop snacks', cats: [C.snacks, C.juices, C.sweets, C.drinks], row: 'For the New Year party', scene: 'newyear', strip: 'lights', head: '#12224A', head2: '#1D3265', bg: '#152B5E', ink: '#fff', page: '#E9ECF4' },
         sankranti: { name: 'Uttarayan and Makar Sankranti', title: 'Happy Uttarayan', text: 'Sesame, jaggery, peanuts and everything for the harvest festival.', btn: 'Shop nuts and seeds', cats: [C.nuts, C.sweets, C.rice, C.flour], row: 'For your Uttarayan kitchen', scene: 'sankranti', strip: 'flowers', head: '#0F4C81', head2: '#1A6099', bg: '#1C6FB0', ink: '#fff', page: '#E8F0F5' },
         republic: { name: 'India Republic Day', title: 'Happy Republic Day, India', text: 'Cook a taste of home today, with delivery across Kigali.', btn: 'Shop Indian spices', cats: INDIA, row: 'A taste of India', scene: 'india', strip: ['#FF8A1E', '#FFFFFF', '#1F9A52'], head: '#0B5A34', head2: '#14713F', bg: '#14306B', ink: '#fff', page: '#EDF1EC' },
@@ -147,7 +138,7 @@ const FEST = (() => {
         ganesh: { name: 'Ganesh Chaturthi', title: 'Happy Ganesh Chaturthi', text: 'Pooja items, flour, jaggery and ghee for making modak.', btn: 'Shop pooja items', cats: [C.pooja, C.flour, C.sweets, C.dairy], row: 'For Ganesh Chaturthi', scene: 'ganesh', strip: 'flowers', head: '#7C2410', head2: '#97301A', bg: '#8F2B12', ink: '#fff', page: '#F6EEE4' },
         navratri: { name: 'Navratri and Dussehra', title: 'Happy Navratri', late: 'Happy Navratri and Dussehra', text: 'Pooja items, fasting flours and sweets for nine nights.', btn: 'Shop pooja items', cats: [C.pooja, C.flour, C.nuts, C.sweets], row: 'For Navratri', scene: 'navratri', strip: 'flowers', head: '#5E1047', head2: '#77185B', bg: '#741348', ink: '#fff', page: '#F5EBF0' },
         gandhi: { name: 'Gandhi Jayanti', title: 'Gandhi Jayanti', text: 'Remembering Mahatma Gandhi on his birthday.', btn: 'Shop all products', cats: INDIA, scene: 'gandhi', strip: 'flowers', head: '#5A3D20', head2: '#6F4E2C', bg: '#EDE3CC', ink: '#151816', page: '#F1ECE1' },
-        diwali: { name: 'Diwali', title: 'Happy Diwali from Patel Stores', text: 'Diyas, rangoli colours, sweets and ghee for the festival of lights.', btn: 'Shop Diwali items', cats: [C.pooja, C.rangoli, C.sweets, C.nuts], row: 'Get your home ready for Diwali', skip: /holi/i, scene: 'diwali', strip: 'flowers', head: '#4A1259', head2: '#601C72', bg: '#3D1153', ink: '#fff', page: '#F5EDF3' },
+        diwali: { name: 'Diwali', title: 'Happy Diwali from Patel Stores', text: 'Diyas, rangoli colours, sweets and ghee for the festival of lights.', btn: 'Shop Diwali items', cats: [C.pooja, C.rangoli, C.sweets, C.nuts], row: 'Get your home ready for Diwali', skip: /holi/i, photo: 'diwali', strip: 'flowers', head: '#4A1259', head2: '#601C72', bg: '#12061F', ink: '#fff', page: '#F5EDF3' },
         eid: { name: 'Eid', byHand: true, title: 'Eid Mubarak', text: 'Rice, spices, nuts and sweets for the Eid table.', btn: 'Shop spices', cats: [C.spices, C.rice, C.nuts, C.sweets], row: 'For your Eid table', scene: 'eid', strip: ['#1FA08F', '#FFD97A', '#E06B4C'], head: '#0B4450', head2: '#125766', bg: '#0C4A5A', ink: '#fff', page: '#E8F0F0' }
     };
 
@@ -181,13 +172,14 @@ const FEST = (() => {
         if (typeof l.title === 'function') return l.title(t.slice(5, 7) === '12' ? +t.slice(0, 4) + 1 : t.slice(0, 4));
         return l.late && t >= `${t.slice(0, 4)}-${MOVING.dussehra[t.slice(0, 4)]}` ? l.late : l.title;
     };
-    const art = id => `<svg class="bn-art" viewBox="0 0 700 380" preserveAspectRatio="xMidYMax meet" aria-hidden="true">${SCENES[LOOKS[id].scene]()}</svg>`;
+    const art = id => LOOKS[id].photo ? `<picture class="bn-real"><source media="(max-width: 700px)" srcset="/festival/${LOOKS[id].photo}-phone.webp"><img src="/festival/${LOOKS[id].photo}-wide.webp" alt="" fetchpriority="high"></picture>` : `<svg class="bn-art" viewBox="0 0 700 380" preserveAspectRatio="xMidYMax meet" aria-hidden="true">${SCENES[LOOKS[id].scene]()}</svg>`;
     const strip = id => { const s = LOOKS[id].strip; return s ? Array.isArray(s) ? STRIPS.flags(s) : STRIPS[s]() : ''; };
 
     /** Colour the page. Runs on every screen change, so the normal colours come back by themselves. */
     function paint(isShop) {
         const cur = isShop ? now() : null, l = cur && LOOKS[cur.id], css = document.body.style;
         [['--head', 'head'], ['--head-2', 'head2'], ['--page', 'page']].forEach(([v, k]) => l ? css.setProperty(v, l[k]) : css.removeProperty(v));
+        if (l) document.body.dataset.fest = cur.id; else delete document.body.dataset.fest;
         document.querySelector('meta[name="theme-color"]')?.setAttribute('content', l ? l.head : '#0F3A2B');
     }
 
