@@ -118,15 +118,26 @@ function renderHome() {
         `<a href="${categoryHref(c)}" onclick="homeBrowseCategory('${escJs(c.id)}');return false" aria-label="See all ${esc(categoryLabel(c))}">See all ${byCat[c.id].length}</a>`);
     const user = Store.getCurrentUser();
     const slides = _bannerSlides(photos, cats, products.length);
+    // Festival look: its own first slide, a strip under the header and a row of matching products
+    const fest = FEST.now()?.id;
+    const look = fest && FEST.LOOKS[fest];
+    const party = look && !look.quiet;
+    if (party) {
+        const c = cats.find(x => x.id === look.cats[0]);
+        slides.unshift({ tone: 'fest', title: FEST.title(fest), text: look.text, btn: look.btn, go: c && look.btn !== 'Shop all products' ? `homeBrowseCategory('${escJs(c.id)}')` : 'homeBrowseAll()' });
+    }
+    const festItems = party && look.row ? FEST.products(fest) : [];
 
     document.getElementById('page-container').innerHTML = `
-        <section class="bn" aria-label="Highlights">
+        ${look?.quiet ? `<p class="fest-quiet">${esc(look.quiet)}</p>` : ''}
+        <section class="bn ${party ? 'fest' : ''}" aria-label="Highlights" ${party ? `style="--fb:${look.bg};--fi:${look.ink}"` : ''}>
+            ${party ? `<div class="fest-strip" style="background-image:${esc(FEST.strip(fest))}"></div>` : ''}
             <div class="bn-track">${slides.map((s, i) => `
                 <div class="bn-slide bn-${s.tone}">
                     <div class="bn-in">
                         <div class="bn-text"><${i ? 'h2' : 'h1'}>${esc(s.title)}</${i ? 'h2' : 'h1'}><p>${esc(s.text)}</p>
                             <button class="btn btn-lg" onclick="${s.go}">${esc(s.btn)}</button></div>
-                        ${s.photo
+                        ${s.tone === 'fest' ? FEST.art(fest) : s.photo
                             ? `<div class="bn-photo"><img src="${escUrl(resizedImage(s.photo, width))}" data-original="${escUrl(s.photo)}" onerror="imageFallback(this)" alt="" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}></div>`
                             : `<div class="bn-items">${s.items.map(u => `<img src="${escUrl(resizedImage(u, 500))}" data-original="${escUrl(u)}" onerror="imageFallback(this)" alt="" loading="lazy">`).join('')}</div>`}
                     </div>
@@ -155,6 +166,7 @@ function renderHome() {
                 </section>
             </div>
 
+            ${festItems.length ? row(look.row, festItems).replace('class="row"', 'class="row fest-row"') : ''}
             ${featured.length ? row('Featured picks', featured) : ''}
             ${cats.slice(0, 3).map(catRow).join('')}
 

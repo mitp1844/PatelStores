@@ -729,6 +729,17 @@ const Store = {
         return this.getDeliveryFee();
     },
 
+    /** Festival look: '' = automatic, 'off', or 'diwali|2027-10-31' (chosen by hand until that day). */
+    getFestivalSetting() {
+        return String(this._cache.settings?.festival_look || '');
+    },
+
+    async setFestivalSetting(value) {
+        const { error } = await sb.from('settings').upsert({ key: 'festival_look', value }, { onConflict: 'key' });
+        if (error) throw new Error(error.message);
+        this._cache.settings.festival_look = value;
+    },
+
     /** Current MoMo Pay code (sync, from cache). Falls back to the built-in default. */
     getMomoCode() {
         const v = this._cache.settings?.momo_code;

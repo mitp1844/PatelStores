@@ -197,6 +197,7 @@ function updateNav() {
 
     // shop.css only applies under body.shop, so admin keeps its own look.
     document.body.classList.toggle('shop', !isAdmin);
+    FEST.paint(!isAdmin && !isDriver);
 
     // Admin pages carry their own sidebar (brand, nav, user, sign-out).
     mainNav.style.display = isAdmin ? 'none' : '';

@@ -1148,6 +1148,7 @@ function renderAdminSettings() {
         <div class="admin-header">
             <h1>Settings</h1>
         </div>
+        ${_festivalCard()}
         <div class="card" style="max-width:480px;margin-bottom:var(--gap-md)">
             <div class="card-body">
                 <h3 style="font-family:var(--font-body);font-weight:700;margin-bottom:6px;font-size:1rem">🚚 Delivery Fee</h3>
@@ -1182,6 +1183,55 @@ function renderAdminSettings() {
         </div>
     `;
     document.getElementById('page-container').innerHTML = adminShell('settings', content);
+    _festivalPicked();
+}
+
+const _festDay = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+function _festivalCard() {
+    const set = Store.getFestivalSetting();
+    const cur = FEST.now();
+    const picked = set === 'off' ? 'off' : cur?.byHand ? cur.id : '';
+    const opt = (v, l) => `<option value="${v}" ${picked === v ? 'selected' : ''}>${esc(l)}</option>`;
+    return `
+        <div class="card fest-card" style="margin-bottom:var(--gap-md)"><div class="card-body">
+            <h2>Festival look</h2>
+            <p class="a-dim">${cur ? `Showing now: <b>${esc(FEST.LOOKS[cur.id].name)}</b>${cur.until ? `, until ${_festDay(cur.until)}` : ''}` : 'Showing now: <b>normal look</b>'}</p>
+            <div class="fest-fields">
+                <label>Choose the look<select class="form-input" id="fest-pick" onchange="_festivalPicked()">
+                    ${opt('', 'Automatic, by date (best)')}${opt('off', 'Off, always the normal look')}
+                    <optgroup label="Show one now">${Object.entries(FEST.LOOKS).map(([id, l]) => opt(id, l.name)).join('')}</optgroup>
+                </select></label>
+                <label id="fest-until-box">Last day to show it<input type="date" class="form-input" id="fest-until" min="${_todayStr()}" value="${cur?.byHand ? cur.until : _dayInStoreTz(Date.now() + 6 * 864e5)}"></label>
+                <button class="btn btn-primary" onclick="saveFestivalLook(this)">Save</button>
+            </div>
+            <div id="fest-demo"></div>
+            <h3 style="margin-top:18px">Coming up</h3>
+            <ul class="fest-dates">${FEST.next(6).map(([id, a, b]) => `<li><b>${esc(FEST.LOOKS[id].name)}</b><span>${_festDay(a)} to ${_festDay(b)}</span></li>`).join('')}</ul>
+            <p class="a-dim">Eid follows the moon, so choose it by hand when the date is announced.</p>
+        </div></div>`;
+}
+
+/** Show a small picture of the chosen look before it is saved. */
+function _festivalPicked() {
+    const v = document.getElementById('fest-pick').value;
+    const id = v || FEST.onDay(_todayStr())?.id;
+    const l = v !== 'off' && FEST.LOOKS[id];
+    document.getElementById('fest-until-box').style.display = v && v !== 'off' ? '' : 'none';
+    document.getElementById('fest-demo').innerHTML = !l ? '' : l.quiet ? `<div class="fest-demo plain">${esc(l.quiet)}</div>`
+        : `<div class="fest-demo" style="--fb:${l.bg};--fi:${l.ink}"><div class="fest-strip" style="background-image:${esc(FEST.strip(id))}"></div>${FEST.art(id)}<p>${esc(FEST.title(id))}</p></div>`;
+}
+
+async function saveFestivalLook(btn) {
+    const v = document.getElementById('fest-pick').value;
+    const until = document.getElementById('fest-until').value;
+    const byHand = v && v !== 'off';
+    if (byHand && (!until || until < _todayStr())) return showToast('Choose the last day to show it', 'error');
+    await adminRun(btn, async () => {
+        await Store.setFestivalSetting(byHand ? `${v}|${until}` : v);
+        showToast('Festival look saved');
+        renderAdminSettings();
+    });
 }
 
 async function saveMomoSettings() {
