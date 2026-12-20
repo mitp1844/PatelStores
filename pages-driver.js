@@ -5,90 +5,32 @@
 function renderDriverDashboard() {
     const user = Store.getCurrentUser();
     if (!user || user.role !== 'driver') return navigate('staff-login');
-
-    const orders = Store.getOrders();
-    const myOrders = orders.filter(o => o.driver_id === user.id);
-    const active = myOrders.filter(o => o.status === 'delivering');
-    const completed = myOrders.filter(o => o.status === 'delivered');
-
-    const container = document.getElementById('page-container');
-    container.innerHTML = `
-        <div style="max-width:900px;margin:0 auto;padding:var(--gap-xl) var(--gap-lg)">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--gap-xl);flex-wrap:wrap;gap:var(--gap-md)">
-                <div>
-                    <h1>My Deliveries</h1>
-                    <p style="color:var(--slate)">Welcome, ${user.name}</p>
-                </div>
-            </div>
-
-            <div class="stats-grid">
-                <div class="stat-card saffron">
-                    <div class="stat-label">Active Deliveries</div>
-                    <div class="stat-value">${active.length}</div>
-                </div>
-                <div class="stat-card green">
-                    <div class="stat-label">Completed</div>
-                    <div class="stat-value">${completed.length}</div>
-                </div>
-                <div class="stat-card blue">
-                    <div class="stat-label">Total Assigned</div>
-                    <div class="stat-value">${myOrders.length}</div>
-                </div>
-            </div>
-
-            ${active.length > 0 ? `<h2 style="margin-bottom:var(--gap-md)">Active Deliveries</h2>` : ''}
-            ${active.map(o => driverOrderCard(o, true)).join('')}
-
-            ${active.length === 0 ? `
-                <div class="empty-state">
-                    <div class="empty-icon">🚗</div>
-                    <h3>No active deliveries</h3>
-                    <p>You're all caught up! New deliveries will appear here when assigned by admin.</p>
-                </div>
-            ` : ''}
-
-            ${completed.length > 0 ? `
-                <h2 style="margin:var(--gap-xl) 0 var(--gap-md)">Completed Deliveries</h2>
-                ${completed.map(o => driverOrderCard(o, false)).join('')}
-            ` : ''}
-        </div>
-    `;
+    const mine = Store.getOrders().filter(o => o.driver_id === user.id);
+    const active = mine.filter(o => o.status === 'delivering');
+    const completed = mine.filter(o => o.status === 'delivered');
+    document.getElementById('page-container').innerHTML = `
+        <div class="wrap narrow">
+            <h1 class="page-title">Deliveries <span>${active.length} to do · ${completed.length} done</span></h1>
+            ${active.length ? active.map(o => driverOrderCard(o, true)).join('') : `<div class="blank">${icon('truck', 40)}<h2>No deliveries right now</h2><p>New ones show up here when the shop assigns them to you.</p></div>`}
+            ${completed.length ? `<h2 class="sub-title">Completed</h2>${completed.map(o => driverOrderCard(o, false)).join('')}` : ''}
+        </div>`;
 }
 
 function driverOrderCard(order, showActions) {
+    const phone = String(order.customer_phone || '').replace(/[^\d+]/g, '');
     return `
-        <div class="delivery-card" style="border-left-color:${order.status === 'delivered' ? 'var(--forest)' : 'var(--saffron)'}">
-            <div class="delivery-header">
-                <div>
-                    <span style="font-weight:700;font-family:var(--font-mono)">${order.id}</span>
-                    <span style="margin-left:8px">${statusTag(order.status)}</span>
-                </div>
-                <span style="font-weight:700;color:var(--forest)">${formatRWF(order.total)}</span>
-            </div>
-            <div class="delivery-customer">
-                <div class="nav-avatar" style="width:32px;height:32px;font-size:0.75rem">${order.customer_name.charAt(0)}</div>
-                <div>
-                    <div style="font-weight:600">${order.customer_name}</div>
-                    <div style="font-size:0.82rem;color:var(--slate)">${order.customer_phone}</div>
-                </div>
-            </div>
-            <div class="delivery-address">📍 ${order.customer_address}</div>
-            <div style="margin-top:var(--gap-sm);font-size:0.82rem;color:var(--slate)">
-                ${(STORES.find(s=>s.id===order.store_id)?.name || '')} · ${order.items.length} item${order.items.length!==1?'s':''}
-            </div>
-            <div style="margin-top:var(--gap-sm);font-size:0.82rem">
-                ${order.items.map(it => `${it.emoji} ${it.name} x${it.qty}`).join(' · ')}
-            </div>
-            ${showActions ? `
-                <div style="margin-top:var(--gap-md);display:flex;gap:var(--gap-sm)">
-                    <button class="btn btn-secondary btn-sm" onclick="completeDelivery('${order.id}')">✓ Mark as Delivered</button>
-                    <button class="btn btn-ghost btn-sm" onclick="viewDeliveryOnMap('${order.customer_address}')">📍 View Address</button>
-                </div>
-            ` : `
-                <div style="margin-top:var(--gap-sm);font-size:0.82rem;color:var(--forest)">✓ Delivered on ${formatDate(order.created_at)}</div>
-            `}
-        </div>
-    `;
+        <article class="panel order drop">
+            <header><div><h2>${esc(order.customer_name || 'Guest')}</h2><p class="num">${esc(order.id)}</p></div>
+                <div class="order-right">${statusTag(order.status)}<b>${formatRWF(order.total)}</b></div></header>
+            <p class="drop-line">${icon('pin')}${esc(order.customer_address || 'No address')}</p>
+            <p class="drop-line">${icon('phone')}${phone ? `<a href="tel:${esc(phone)}">${esc(order.customer_phone)}</a>` : 'No phone'}</p>
+            <p class="drop-line">${icon('cash')}${order.payment_method === 'cod' ? (showActions ? `<b>Collect ${formatRWF(order.total)} cash</b>` : 'Cash on delivery') : order.payment_verified ? 'Paid with MTN MoMo' : 'MTN MoMo payment not confirmed yet'}</p>
+            <p class="order-items">${order.items.map(it => `${esc(it.name)} × ${esc(it.qty)}`).join(', ')}</p>
+            ${showActions ? `<div class="drop-actions">
+                <button class="btn btn-primary btn-lg" onclick="completeDelivery('${escJs(order.id)}')">Mark as delivered</button>
+                <button class="btn btn-outline btn-lg" onclick="viewDeliveryOnMap('${escJs(order.customer_address)}')">Open map</button>
+            </div>` : `<p class="hint">Ordered ${formatDate(order.created_at)}</p>`}
+        </article>`;
 }
 
 async function completeDelivery(orderId) {
@@ -111,5 +53,5 @@ async function completeDelivery(orderId) {
 }
 
 function viewDeliveryOnMap(address) {
-    showToast('Opening map for: ' + address, 'info');
+    window.open('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address + ', Kigali, Rwanda'), '_blank', 'noopener');
 }

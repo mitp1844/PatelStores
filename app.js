@@ -5,14 +5,14 @@
 document.addEventListener('DOMContentLoaded', async () => {
     // Show loading state
     const container = document.getElementById('page-container');
-    container.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;min-height:60vh;flex-direction:column;gap:16px"><div class="logo-mark" style="width:64px;height:64px;font-size:2rem;animation:pulse 1.5s ease-in-out infinite">P</div><p style="color:#64748B;font-size:0.95rem">Loading Patel Stores...</p></div>';
+    container.innerHTML = '<div class="wrap skel" role="status" aria-label="Loading Patel Stores"><i class="s-hero"></i><div class="grid">' + '<i></i>'.repeat(10) + '</div></div>';
 
     try {
         // Initialize store — fetch all data from Supabase
         await Store.init();
     } catch (err) {
         console.error('[App] Init failed:', err);
-        container.innerHTML = '<div style="text-align:center;padding:80px 20px"><h2>Connection Error</h2><p style="color:#64748B;margin:12px 0">Could not connect to the server. Please check your internet connection and refresh.</p><button class="btn btn-primary" onclick="location.reload()">Retry</button></div>';
+        container.innerHTML = '<div class="wrap"><div class="blank"><h1>We can’t reach the shop</h1><p>Check your internet connection, then try again.</p><button class="btn btn-primary btn-lg" onclick="location.reload()">Try again</button></div></div>';
         return;
     }
 
@@ -57,11 +57,4 @@ if (user) {
         }
         maybeShowFlyerPopup();
     }
-
-    // Scroll effect for nav (and the home hero's floating header, if present)
-    window.addEventListener('scroll', () => {
-        document.getElementById('main-nav').classList.toggle('scrolled', window.scrollY > 10);
-        const heroTop = document.querySelector('.mk-hero-top');
-        if (heroTop) heroTop.classList.toggle('scrolled', window.scrollY > 60);
-    });
 });

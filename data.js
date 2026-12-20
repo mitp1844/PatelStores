@@ -35,7 +35,7 @@ const DEFAULT_CATEGORIES = [
 const STORE_TZ = 'Africa/Kigali';
 
 function formatRWF(amount) {
-    return 'RWF ' + amount.toLocaleString();
+    return 'RWF ' + (Number(amount) || 0).toLocaleString();
 }
 
 function formatDate(dateStr) {

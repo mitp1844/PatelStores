@@ -1,502 +1,396 @@
-const DEFAULT_HERO_PHOTO = 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=800&q=80';
+const DEFAULT_HERO_PHOTO = 'https://images.unsplash.com/photo-1542838132-92c53300491e?w=1200&q=70';
+const LEAD_HERO_PHOTO = 'a7903072-de79-47fa-a321-0b25d263fefd';
+const HOME_ROWS = 8;        // category rows shown on the home page; every category stays in the grid above them
+const PAGE_SIZE = 48;       // products shown before "Show more"
 
-let _heroSlideTimer = null;
+// ═══════════════════════════════════════════
+// HOME
+// ═══════════════════════════════════════════
+let _resultList = [];
+let _resultShown = PAGE_SIZE;
+let _resultSort = 'default';
 
-/** Advance the hero banner to the next photo; self-stops once the banner leaves the DOM. */
-function _tickHeroSlideshow() {
-    const wrap = document.querySelector('.mk-hero-slides');
-    if (!wrap) { clearInterval(_heroSlideTimer); _heroSlideTimer = null; return; }
-    const slides = wrap.querySelectorAll('.mk-hero-slide');
-    if (slides.length < 2) return;
-    const activeIdx = [...slides].findIndex(s => s.classList.contains('active'));
-    slides[activeIdx].classList.remove('active');
-    slides[(activeIdx + 1) % slides.length].classList.add('active');
+/** Categories that have products, in the order set in Admin → Categories. */
+function _activeCategories() {
+    const counts = {};
+    Store.getProducts().forEach(p => { counts[p.category] = (counts[p.category] || 0) + 1; });
+    return Store.getCategories()
+        .filter(c => c.id !== 'all' && counts[c.id])
+        .sort((a, b) => ((a.sort_order || 0) - (b.sort_order || 0)) || (counts[b.id] - counts[a.id]));
 }
 
-function _updateHeroSlideshow(count) {
-    if (_heroSlideTimer) { clearInterval(_heroSlideTimer); _heroSlideTimer = null; }
-    if (count > 1) _heroSlideTimer = setInterval(_tickHeroSlideshow, 5000);
+function _images(p) {
+    return Array.isArray(p.images) && p.images.length ? p.images : (p.image ? [p.image] : []);
+}
+
+/** Home page category cards, by the tidy names above. Any category not listed still appears, in "More to shop". */
+const CATEGORY_GROUPS = [
+    ['Fresh food', ['Fruits & Vegetables', 'Dairy & Eggs', 'Meat & Fish', 'Bakery']],
+    ['Indian kitchen', ['Indian Spices', 'Lentils & Rice', 'Indian Beans & Pulses', 'Flour & Atta']],
+    ['Drinks', ['Juices', 'Beverages', 'Tea & Coffee', 'Beer & Spirits']],
+    ['Home and care', ['Cleaning & Toiletries', 'Personal Care', 'Household', 'Pooja & Festival']],
+    ['Snacks and breakfast', ['Snacks', 'Sweets & Chocolate', 'Dry Fruits & Nuts', 'Grains & Cereals']]
+];
+
+function _categoryGroups(cats) {
+    const left = [...cats];
+    const groups = CATEGORY_GROUPS.map(([title, names]) => [title, names.map(n => {
+        const i = left.findIndex(c => categoryLabel(c).toLowerCase() === n.toLowerCase());
+        return i < 0 ? null : left.splice(i, 1)[0];
+    }).filter(Boolean)]).filter(g => g[1].length);
+    while (left.length) groups.push(['More to shop', left.splice(0, 4)]);
+    return groups;
 }
 
 // ═══════════════════════════════════════════
-// HOME — Instacart / Jumia-style curated layout
+// BANNER — swipeable slides that move on by themselves until touched
 // ═══════════════════════════════════════════
-window._allHomeProducts = [];
-window._homeStoreId = '';
-window._loadMoreOffset = 100;
-window._homeCategory = 'all';
+let _bannerTimer = null;
+
+function _bannerSlides(photos, cats, count) {
+    // One available product photo per search word, so the pictures match the headline
+    const pics = (...words) => {
+        const used = [];
+        words.forEach(w => {
+            const p = Store.getProducts().find(pr => w.test(pr.name) && _images(pr).length && _isAvailable(pr) && !used.includes(pr));
+            if (p) used.push(p);
+        });
+        return used.slice(0, 3).map(p => _images(p)[0]);
+    };
+    const catLink = name => {
+        const c = cats.find(x => categoryLabel(x) === name);
+        return c ? `homeBrowseCategory('${escJs(c.id)}')` : 'homeBrowseAll()';
+    };
+    return [
+        { tone: 'green', title: 'Groceries delivered across Kigali', text: `Shop ${count.toLocaleString()} products from our own stores.`, btn: 'Shop all products', go: 'homeBrowseAll()', photo: photos[0] },
+        { tone: 'amber', title: 'Everything for an Indian kitchen', text: 'Spices, lentils, rice, beans and flour.', btn: 'Shop Indian spices', go: catLink('Indian Spices'), items: pics(/masala/i, /basmati|\batta\b/i, /\bdal\b|turmeric/i) },
+        { tone: 'sky', title: 'Keep your home clean and stocked', text: 'Cleaning, toiletries, personal care and household items.', btn: 'Shop cleaning', go: catLink('Cleaning & Toiletries'), items: pics(/^(?!.*\b(pet|dog|cat)).*shampoo/i, /detergent|washing powder|bleach|dish ?wash/i, /tooth ?paste/i, /bathing soap|beauty soap/i) },
+        { tone: 'red', title: 'Three shops in Kigali, open since 2004', text: 'Come in, or order here and pay with MTN MoMo or cash.', btn: 'See our shops', go: "document.querySelector('.shops').scrollIntoView({behavior:'smooth',block:'center'})", photo: photos[1] || photos[0] }
+    ];
+}
+
+function _bannerGo(step, byHand) {
+    const track = document.querySelector('.bn-track');
+    if (!track) { clearInterval(_bannerTimer); return; }
+    if (byHand) clearInterval(_bannerTimer);
+    const n = track.children.length;
+    const at = Math.round(track.scrollLeft / track.clientWidth);
+    track.scrollTo({ left: ((at + step + n) % n) * track.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+}
+
+function _startBanner() {
+    clearInterval(_bannerTimer);
+    const track = document.querySelector('.bn-track');
+    const dots = document.querySelectorAll('.bn-dots i');
+    track.addEventListener('scroll', () => {
+        const at = Math.round(track.scrollLeft / track.clientWidth);
+        dots.forEach((d, i) => d.classList.toggle('on', i === at));
+    }, { passive: true });
+    ['pointerdown', 'focusin', 'wheel'].forEach(e => track.addEventListener(e, () => clearInterval(_bannerTimer), { passive: true }));
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    _bannerTimer = setInterval(() => { if (!document.hidden) _bannerGo(1); }, 6500);
+}
 
 function renderHome() {
-    const container = document.getElementById('page-container');
-    const allProducts = Store.getProducts();
-    const categories = Store.getCategories().filter(c => c.id !== 'all');
+    if (routeParams.cat || routeParams.q || routeParams.all) return renderBrowse();
 
-    // User + cart for the in-hero action buttons
-    const user = Store.getCurrentUser();
-    const isCustomer = user && user.role === 'customer';
-    const cartCount = Store.getTotalCartCount();
+    const search = document.getElementById('home-search');
+    if (search) search.value = '';
 
-    // Hero banner photos (Admin → Hero Banner) — falls back to the default photo until set
-    const activeHeroPhotos = Store.getActiveHeroPhotos();
-    const heroPhotos = activeHeroPhotos.length ? activeHeroPhotos.map(p => p.image) : [DEFAULT_HERO_PHOTO];
+    const products = Store.getProducts();
+    const cats = _activeCategories();
+    const heroSet = Store.getActiveHeroPhotos().map(p => p.image);
+    // Fruit photo first while it is in Admin → Hero Banner, then the first photo in admin order
+    const lead = heroSet.find(u => u.includes(LEAD_HERO_PHOTO));
+    const photos = lead ? [lead, ...heroSet.filter(u => u !== lead)] : heroSet.length ? heroSet : [DEFAULT_HERO_PHOTO];
+    const width = window.innerWidth < 700 ? 800 : 1400;
 
-    window._allHomeProducts = allProducts;
-    window._homeStoreId = MAIN_STORE_ID;
-    window._loadMoreOffset = 100;
-    window._homeCategory = 'all';
-    window._filteredHomeProducts = null;
-
-    // Organize products by category
     const byCat = {};
-    allProducts.forEach(p => {
-        if (!byCat[p.category]) byCat[p.category] = [];
-        byCat[p.category].push(p);
-    });
+    products.forEach(p => { (byCat[p.category] = byCat[p.category] || []).push(p); });
+    const featured = cats.map(c => byCat[c.id].find(p => _images(p).length && _isAvailable(p))).filter(Boolean).slice(0, 12);
 
-    // Categories that have products — ordered by admin-set sort_order first
-    // (Admin → Categories), falling back to most-products-first for any not yet reordered.
-    const activeCats = categories.filter(c => byCat[c.id] && byCat[c.id].length > 0)
-        .sort((a, b) => {
-            const orderDiff = (a.sort_order || 0) - (b.sort_order || 0);
-            if (orderDiff !== 0) return orderDiff;
-            return (byCat[b.id]?.length || 0) - (byCat[a.id]?.length || 0);
-        });
+    const row = (title, items, link) => `
+        <section class="row">
+            <div class="row-head"><h2>${esc(title)}</h2>${link || ''}</div>
+            <div class="row-track">${items.map(shopCard).join('')}</div>
+        </section>`;
+    const catRow = c => row(categoryLabel(c), [...byCat[c.id]].sort((a, b) => _isAvailable(b) - _isAvailable(a)).slice(0, 12),
+        `<a href="#" onclick="homeBrowseCategory('${escJs(c.id)}');return false">See all ${byCat[c.id].length}</a>`);
+    const user = Store.getCurrentUser();
+    const slides = _bannerSlides(photos, cats, products.length);
 
-    // Featured = products with images, 1 per category
-    const featured = [];
-    const seenCat = new Set();
-    for (const p of allProducts) {
-        if (Array.isArray(p.images) && p.images.length > 0 && !seenCat.has(p.category)) {
-            featured.push(p);
-            seenCat.add(p.category);
-        }
-        if (featured.length >= 10) break;
-    }
-    // Fill remaining with any imaged products
-    if (featured.length < 10) {
-        for (const p of allProducts) {
-            if (Array.isArray(p.images) && p.images.length > 0 && !featured.includes(p)) {
-                featured.push(p);
-                if (featured.length >= 10) break;
-            }
-        }
-    }
-
-    container.innerHTML = `
-        <!-- ═══ IMMERSIVE HERO ═══ -->
-        <div class="mk-hero">
-            <div class="mk-hero-slides">
-                ${heroPhotos.map((url, i) => `<div class="mk-hero-slide ${i === 0 ? 'active' : ''}" style="background-image:url('${esc(url)}')"></div>`).join('')}
-            </div>
-            <div class="mk-hero-top">
-                <div class="mk-hero-brand">
-                    <h1>Patel Stores</h1>
-                    <span class="mk-hero-loc">
-                        <span class="mk-loc-pin">📍</span>
-                        <span class="mk-store-select">Kigali, Rwanda</span>
-                    </span>
-                </div>
-                <div class="mk-hero-actions">
-                    <button class="mk-hero-cart" onclick="navigate('cart')" aria-label="Cart">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.4 12.3a1 1 0 0 0 1 .7h8.7a1 1 0 0 0 1-.8L21 7H6"/></svg>
-                        ${cartCount > 0 ? `<span class="mk-cart-badge">${cartCount}</span>` : ''}
-                    </button>
-                    ${isCustomer
-                        ? `<button class="mk-hero-avatar" onclick="navigate('my-orders')" title="${esc(user.name)}">${esc(user.name.charAt(0))}</button>`
-                        : `<button class="mk-hero-signin" onclick="navigate('login')">Sign In</button>`}
-                </div>
-            </div>
-            <div class="mk-hero-copy">
-                <div class="mk-hero-eyebrow">Fresh today · 8AM - 10PM Daily</div>
-                <h2>Groceries delivered from your neighbourhood</h2>
-                <button class="mk-hero-cta" onclick="homeBrowseAll()">
-                    Shop now
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-                </button>
-            </div>
-        </div>
-
-        <!-- ═══ CONTENT SHEET ═══ -->
-        <div class="mk-sheet">
-
-            <!-- SEARCH BOX -->
-            <div class="mk-search-box">
-                <span class="mk-search-icon">🔍</span>
-                <input type="text" id="home-search" placeholder="Search ${allProducts.length.toLocaleString()} products..."
-                    oninput="filterHomeProducts()" onfocus="homeShowSearch()">
-            </div>
-
-            <!-- SEARCH RESULTS (hidden by default) -->
-            <div id="hm-search-results" style="display:none">
-                <div style="padding:8px 4px">
-                    <button class="btn btn-ghost btn-sm" onclick="homeClearSearch()" style="margin-bottom:8px">← Back to Home</button>
-                    <span style="font-size:0.82rem;color:var(--slate)" id="product-count"></span>
-                </div>
-                <div style="padding:0 0 24px">
-                    <div class="product-grid" id="products-grid"></div>
-                    <div id="load-more-wrap" style="display:none;text-align:center;padding:16px 0">
-                        <span style="font-size:0.78rem;color:var(--slate)" id="shown-count"></span><br>
-                        <button onclick="loadMoreProducts()" class="btn btn-primary" style="margin-top:8px;padding:10px 32px;font-size:0.85rem">View More</button>
+    document.getElementById('page-container').innerHTML = `
+        <section class="bn" aria-label="Highlights">
+            <div class="bn-track">${slides.map((s, i) => `
+                <div class="bn-slide bn-${s.tone}">
+                    <div class="bn-in">
+                        <div class="bn-text"><${i ? 'h2' : 'h1'}>${esc(s.title)}</${i ? 'h2' : 'h1'}><p>${esc(s.text)}</p>
+                            <button class="btn btn-lg" onclick="${s.go}">${esc(s.btn)}</button></div>
+                        ${s.photo
+                            ? `<div class="bn-photo"><img src="${escUrl(resizedImage(s.photo, width))}" data-original="${escUrl(s.photo)}" onerror="imageFallback(this)" alt="" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}></div>`
+                            : `<div class="bn-items">${s.items.map(u => `<img src="${escUrl(resizedImage(u, 500))}" data-original="${escUrl(u)}" onerror="imageFallback(this)" alt="" loading="lazy">`).join('')}</div>`}
                     </div>
-                </div>
+                </div>`).join('')}
+            </div>
+            <button class="bn-arrow bn-prev" onclick="_bannerGo(-1,true)" aria-label="Previous banner">${icon('left', 26)}</button>
+            <button class="bn-arrow bn-next" onclick="_bannerGo(1,true)" aria-label="Next banner">${icon('right', 26)}</button>
+            <div class="bn-dots" aria-hidden="true">${slides.map((s, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>
+        </section>
+
+        <div class="wrap home">
+            <div class="quads">
+                ${_categoryGroups(cats).map(([title, list]) => `
+                    <section class="quad"><h2>${esc(title)}</h2><div>${list.map(_categoryTile).join('')}</div></section>`).join('')}
+                <section class="quad quad-info">
+                    <h2>Order today</h2>
+                    <ul>
+                        <li>${icon('truck', 24)}<span><b>${formatRWF(Store.getDeliveryFee())} delivery</b>on every order in Kigali</span></li>
+                        <li>${icon('mobile', 24)}<span><b>MTN MoMo or cash</b>pay now or when it arrives</span></li>
+                        <li>${icon('clock', 24)}<span><b>Open every day</b>from 8AM</span></li>
+                    </ul>
+                </section>
+                <section class="quad quad-me">
+                    ${user ? `<h2>Welcome back</h2><p>Check where your orders are, or order something new.</p><button class="btn btn-lg" onclick="navigate('my-orders')">My orders</button>`
+                           : `<h2>Sign in to check out faster</h2><p>We’ll fill in your address and phone, and keep your orders in one place.</p><button class="btn btn-lg" onclick="navigate('login')">Sign in</button><a href="#" onclick="navigate('register');return false">Create an account</a>`}
+                </section>
             </div>
 
-            <!-- CURATED HOME (visible by default) -->
-            <div id="hm-home-content">
+            ${featured.length ? row('Featured picks', featured) : ''}
+            ${cats.slice(0, 3).map(catRow).join('')}
 
-                <!-- CATEGORY ROW -->
-                <div class="mk-sec-head"><h3>Shop by category</h3><a onclick="homeBrowseAll()">See all</a></div>
-                <div class="mk-cats-wrap">
-                    <button class="mk-scroll-arrow mk-arrow-left" onclick="mkScroll('mk-cats-track',-260)" aria-label="Scroll left">‹</button>
-                    <div class="mk-cats" id="mk-cats-track">
-                    ${activeCats.map(c => {
-                        const img = _catThumb(c.id, allProducts);
-                        return `
-                        <div class="mk-cat" onclick="homeBrowseCategory('${c.id}')">
-                            <div class="mk-cat-img">${img ? `<img src="${img}" alt="${esc(c.name)}">` : `<span>${c.emoji}</span>`}</div>
-                            <div class="mk-cat-name">${esc(c.name)}</div>
-                        </div>`;
-                    }).join('')}
-                    </div>
-                    <button class="mk-scroll-arrow mk-arrow-right" onclick="mkScroll('mk-cats-track',260)" aria-label="Scroll right">›</button>
+            <section class="shops">
+                <h2>Our three shops</h2>
+                <div class="shops-list">
+                    ${STORES.filter(s => s.id !== MAIN_STORE_ID).map(s => `
+                        <div class="shop">
+                            <h3>${esc(s.name)}</h3>
+                            <p>${icon('pin', 18)}${esc(s.address.replace(', Rwanda', ''))}</p>
+                            <p>${icon('clock', 18)}${esc(s.hours.replace(' - ', ' to ').replace('Daily', 'every day'))}</p>
+                            <a href="tel:${esc(s.phone.replace(/\s/g, ''))}">${icon('phone', 18)}${esc(s.phone)}</a>
+                        </div>`).join('')}
                 </div>
+            </section>
 
-                <!-- FEATURED PICKS -->
-                ${featured.length > 0 ? `
-                <div class="mk-sec-head" style="margin-top:26px"><h3>Featured picks</h3></div>
-                <div class="mk-scroll-track">
-                    ${featured.map(p => _scrollCard(p, MAIN_STORE_ID)).join('')}
-                </div>` : ''}
-
-                <!-- PER-CATEGORY ROWS -->
-                ${activeCats.map(c => {
-                    const items = byCat[c.id] || [];
-                    if (items.length === 0) return '';
-                    const display = items.slice(0, 12);
-                    return `
-                    <div class="mk-sec-head" style="margin-top:26px">
-                        <h3>${esc(c.name)}</h3>
-                        <a onclick="homeBrowseCategory('${c.id}')">See all ${items.length}</a>
-                    </div>
-                    <div class="mk-scroll-track">
-                        ${display.map(p => _scrollCard(p, MAIN_STORE_ID)).join('')}
-                    </div>`;
-                }).join('')}
-
-                <!-- PROMO -->
-                <div class="mk-promo">
-                    <div class="mk-promo-text">
-                        <div class="mk-promo-tag">Fast delivery</div>
-                        <div class="mk-promo-title">Groceries delivered across Kigali</div>
-                        <button class="mk-promo-btn" onclick="homeBrowseAll()">Start shopping</button>
-                    </div>
-                    <div class="mk-promo-emoji">🛒</div>
-                </div>
-
-                <div style="height:120px"></div>
-            </div>
+            ${cats.slice(3, HOME_ROWS).map(catRow).join('')}
+            <div class="home-end"><button class="btn btn-primary btn-lg" onclick="homeBrowseAll()">Browse all ${products.length.toLocaleString()} products</button></div>
         </div>
     `;
-    _updateHeroSlideshow(heroPhotos.length);
+    _startBanner();
 }
 
-// ── Helpers for curated home ──
-function _catThumb(catId, products) {
-    const p = products.find(pr => pr.category === catId && Array.isArray(pr.images) && pr.images.length > 0);
-    return p ? p.images[0] : null;
-}
-
-function _scrollCard(product, storeId) {
-    const imgs = Array.isArray(product.images) && product.images.length > 0 ? product.images : [];
-    const imgHtml = imgs.length > 0
-        ? `<img src="${imgs[0]}" alt="${esc(product.name)}">`
-        : `<span class="mk-card-emoji">${product.emoji}</span>`;
-    const oos = product.available === false || product.stock === 0;
-    const oosLabel = product.available === false ? 'Unavailable' : 'Sold Out';
+function _categoryTile(c) {
+    const p = Store.getProducts().find(pr => pr.category === c.id && _images(pr).length);
+    const src = p ? _images(p)[0] : null;
     return `
-        <div class="mk-card" onclick="navigate('product',{id:'${product.id}',storeId:'${storeId}'})">
-            <div class="mk-card-img">
-                ${imgHtml}
-                ${oos ? `<div class="mk-card-oos">${oosLabel}</div>` : ''}
-            </div>
-            <div class="mk-card-name">${esc(product.name)}</div>
-            <div class="mk-card-foot">
-                <span class="mk-card-price">${formatRWF(product.price)}</span>
-                <button class="mk-card-add" onclick="event.stopPropagation();addProductToCart('${storeId}','${product.id}')" ${oos ? 'disabled' : ''}>
-                    ${oos ? '×' : '+'}
-                </button>
+        <a class="cat" href="#" onclick="homeBrowseCategory('${escJs(c.id)}');return false">
+            <span class="cat-img">${src ? `<img loading="lazy" decoding="async" src="${escUrl(resizedImage(src, 300))}" data-original="${escUrl(src)}" onerror="imageFallback(this)" alt="">` : esc(c.emoji)}</span>
+            <span class="cat-name">${esc(categoryLabel(c))}</span>
+        </a>`;
+}
+
+// ═══════════════════════════════════════════
+// BROWSE — category, search results and all products
+// ═══════════════════════════════════════════
+function homeBrowseCategory(catId) { navigate('home', { cat: catId }); }
+function homeBrowseAll() { navigate('home', { all: 1 }); }
+
+/** Called as the customer types in the header search, on any page. */
+function filterHomeProducts() {
+    const q = document.getElementById('home-search').value.trim();
+    const cat = document.getElementById('search-cat').value;
+    const params = cat ? { q, cat } : { q };
+    const searching = currentRoute === 'home' && routeParams.q;
+    if (!q) { if (searching) navigate('home'); return; }
+    if (!searching) return navigate('home', params);
+    // Already on the results page: update in place so each letter doesn't add a Back step
+    routeParams = params;
+    history.replaceState({ route: 'home', params: routeParams }, '');
+    renderBrowse();
+}
+
+function _findProducts() {
+    const all = Store.getProducts();
+    const products = routeParams.cat ? all.filter(p => p.category === routeParams.cat) : all;
+    if (routeParams.q) {
+        const words = String(routeParams.q).toLowerCase().split(/\s+/);
+        const labels = {};
+        Store.getCategories().forEach(c => { labels[c.id] = categoryLabel(c).toLowerCase(); });
+        return products.filter(p => {
+            const text = p.name.toLowerCase() + ' ' + (labels[p.category] || '');
+            return words.every(w => text.includes(w));
+        });
+    }
+    return products;
+}
+
+function renderBrowse() {
+    const cats = _activeCategories();
+    const current = cats.find(c => c.id === routeParams.cat);
+    const title = routeParams.q ? `“${routeParams.q}”${current ? ' in ' + categoryLabel(current) : ''}` : current ? categoryLabel(current) : 'All products';
+    const search = document.getElementById('home-search');
+    if (search && document.activeElement !== search) search.value = routeParams.q || '';
+    const scope = document.getElementById('search-cat');
+    if (scope) scope.value = routeParams.cat || '';
+
+    _resultShown = PAGE_SIZE;
+    _resultList = _findProducts();
+
+    document.getElementById('page-container').innerHTML = `
+        <div class="wrap browse">
+            <nav class="browse-cats" aria-label="Categories">
+                <a href="#" class="${!routeParams.cat && !routeParams.q ? 'on' : ''}" onclick="homeBrowseAll();return false">All products</a>
+                ${cats.map(c => `<a href="#" class="${c === current ? 'on' : ''}" ${c === current ? 'aria-current="page"' : ''} onclick="homeBrowseCategory('${escJs(c.id)}');return false">${esc(categoryLabel(c))}</a>`).join('')}
+            </nav>
+            <div class="browse-main">
+                <div class="browse-head">
+                    <div><h1>${esc(title)}</h1><p id="product-count" aria-live="polite">${_resultList.length.toLocaleString()} product${_resultList.length === 1 ? '' : 's'}</p></div>
+                    <label class="sort">Sort by
+                        <select onchange="_resultSort=this.value;_resultShown=PAGE_SIZE;_drawResults()">
+                            ${[['default', 'Newest'], ['low', 'Price: low to high'], ['high', 'Price: high to low'], ['name', 'Name: A to Z']].map(([v, l]) => `<option value="${v}" ${_resultSort === v ? 'selected' : ''}>${l}</option>`).join('')}
+                        </select>
+                    </label>
+                </div>
+                <div id="results"></div>
             </div>
         </div>`;
+    _drawResults();
+
+    // Bring the selected category into view inside the sideways-scrolling list on phones
+    const on = document.querySelector('.browse-cats .on');
+    if (on) on.parentElement.scrollLeft = on.offsetLeft - 16;
 }
 
-function homeShowSearch() {
-    // If user focuses search, show search results view
-    const q = document.getElementById('home-search')?.value || '';
-    if (q.length > 0) {
-        _homeShowSearchResults();
-    }
-}
-
-function _homeShowSearchResults() {
-    document.getElementById('hm-home-content').style.display = 'none';
-    document.getElementById('hm-search-results').style.display = '';
-}
-
-function homeClearSearch() {
-    document.getElementById('home-search').value = '';
-    document.getElementById('hm-home-content').style.display = '';
-    document.getElementById('hm-search-results').style.display = 'none';
-}
-
-function homeBrowseCategory(catId) {
-    // Show search results filtered to a category
-    window._homeCategory = catId;
-    window._filteredHomeProducts = window._allHomeProducts.filter(p => p.category === catId);
-    window._loadMoreOffset = 100;
-
-    _homeShowSearchResults();
-    const cat = Store.getCategories().find(c => c.id === catId);
-    const grid = document.getElementById('products-grid');
-    grid.innerHTML = window._filteredHomeProducts.slice(0, 100).map(p => productCard(p, window._homeStoreId)).join('');
-    document.getElementById('product-count').textContent = `${cat ? cat.emoji + ' ' + cat.name : ''} — ${window._filteredHomeProducts.length} products`;
-
-    const wrap = document.getElementById('load-more-wrap');
-    if (window._filteredHomeProducts.length > 100) {
-        wrap.style.display = '';
-        document.getElementById('shown-count').textContent = `Showing 100 of ${window._filteredHomeProducts.length}`;
-    } else {
-        wrap.style.display = 'none';
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-function homeBrowseAll() {
-    window._homeCategory = 'all';
-    window._filteredHomeProducts = null;
-    window._loadMoreOffset = 100;
-
-    _homeShowSearchResults();
-    const grid = document.getElementById('products-grid');
-    grid.innerHTML = window._allHomeProducts.slice(0, 100).map(p => productCard(p, window._homeStoreId)).join('');
-    document.getElementById('product-count').textContent = `${window._allHomeProducts.length} products`;
-
-    const wrap = document.getElementById('load-more-wrap');
-    if (window._allHomeProducts.length > 100) {
-        wrap.style.display = '';
-        document.getElementById('shown-count').textContent = `Showing 100 of ${window._allHomeProducts.length}`;
-    } else {
-        wrap.style.display = 'none';
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-// Smooth-scroll a horizontal track left/right via arrow buttons
-function mkScroll(trackId, amount) {
-    const el = document.getElementById(trackId);
-    if (el) el.scrollBy({ left: amount, behavior: 'smooth' });
-}
-
-function filterHomeCategory(catId, btn) {
-    document.querySelectorAll('.cat-chip').forEach(c => c.classList.remove('active'));
-    btn.classList.add('active');
-    window._homeCategory = catId;
-
-    // Re-filter from the full product list and reset pagination
-    const q = document.getElementById('home-search').value.toLowerCase();
-    let filtered = catId === 'all'
-        ? window._allHomeProducts
-        : window._allHomeProducts.filter(p => p.category === catId);
-    if (q) {
-        filtered = filtered.filter(p => p.name.toLowerCase().includes(q));
-    }
-
-    const grid = document.getElementById('products-grid');
-    grid.innerHTML = filtered.slice(0, 100).map(p => productCard(p, window._homeStoreId)).join('');
-    document.getElementById('product-count').textContent = filtered.length + ' products';
-
-    // Update or remove Load More button
-    const wrap = document.getElementById('load-more-wrap');
-    if (filtered.length > 100) {
-        if (wrap) {
-            document.getElementById('shown-count').textContent = `Showing 100 of ${filtered.length}`;
-            wrap.style.display = '';
-        }
-    } else {
-        if (wrap) wrap.style.display = 'none';
-    }
-    window._loadMoreOffset = 100;
-    window._filteredHomeProducts = filtered;
-}
-
-function filterHomeProducts() {
-    const q = document.getElementById('home-search').value.toLowerCase().trim();
-
-    if (!q) {
-        // Back to curated home
-        homeClearSearch();
+function _drawResults() {
+    const box = document.getElementById('results');
+    if (!_resultList.length) {
+        box.innerHTML = `
+            <div class="blank">${icon('search', 36)}<h2>No products found</h2>
+            <p>Check the spelling, or try a shorter word like “rice” or “soap”.</p>
+            <button class="btn btn-primary" onclick="homeBrowseAll()">See all products</button></div>`;
         return;
     }
-
-    // Show search results view
-    _homeShowSearchResults();
-
-    const filtered = window._allHomeProducts.filter(p => p.name.toLowerCase().includes(q));
-    window._filteredHomeProducts = filtered;
-    window._loadMoreOffset = 100;
-
-    const grid = document.getElementById('products-grid');
-    grid.innerHTML = filtered.slice(0, 100).map(p => productCard(p, window._homeStoreId)).join('');
-    document.getElementById('product-count').textContent = `${filtered.length} results for "${q}"`;
-
-    const wrap = document.getElementById('load-more-wrap');
-    if (filtered.length > 100) {
-        wrap.style.display = '';
-        document.getElementById('shown-count').textContent = `Showing 100 of ${filtered.length}`;
-    } else {
-        wrap.style.display = 'none';
-    }
-
-    if (filtered.length === 0) {
-        grid.innerHTML = `
-            <div class="empty-state">
-                <div class="empty-icon">🔍</div>
-                <h3>No products found</h3>
-                <p>Try a different search term</p>
-            </div>`;
-    }
+    const sorters = {
+        low: (a, b) => a.price - b.price,
+        high: (a, b) => b.price - a.price,
+        name: (a, b) => a.name.localeCompare(b.name)
+    };
+    const list = sorters[_resultSort] ? [..._resultList].sort(sorters[_resultSort]) : _resultList;
+    const shown = Math.min(_resultShown, list.length);
+    box.innerHTML = `
+        <div class="grid">${list.slice(0, shown).map(shopCard).join('')}</div>
+        ${shown < list.length ? `<div class="more"><p>Showing ${shown} of ${list.length.toLocaleString()}</p><button class="btn btn-outline btn-lg" onclick="loadMoreProducts()">Show more</button></div>` : ''}`;
 }
 
 function loadMoreProducts() {
-    // Use filtered list if search/category is active, otherwise full list
-    const products = window._filteredHomeProducts || window._allHomeProducts;
-    const grid = document.getElementById('products-grid');
-    const next = products.slice(window._loadMoreOffset, window._loadMoreOffset + 100);
-    next.forEach(p => grid.insertAdjacentHTML('beforeend', productCard(p, window._homeStoreId)));
-    window._loadMoreOffset += 100;
-
-    const shown = Math.min(window._loadMoreOffset, products.length);
-    const wrap = document.getElementById('load-more-wrap');
-    if (shown >= products.length) {
-        if (wrap) wrap.style.display = 'none';
-    } else {
-        document.getElementById('shown-count').textContent = `Showing ${shown} of ${products.length}`;
-    }
+    _resultShown += PAGE_SIZE;
+    _drawResults();
 }
 
-// ═══════════════════════════════════════════
-// STORE PAGE — Same as home but for direct nav
-// ═══════════════════════════════════════════
-function renderStorePage() {
-    renderHome();
-}
+function renderStorePage() { renderHome(); }
 
 // ═══════════════════════════════════════════
 // PRODUCT CARD
 // ═══════════════════════════════════════════
-function productCard(product, storeId) {
-    const images = Array.isArray(product.images) && product.images.length > 0 ? product.images : (product.image ? [product.image] : []);
-    const imgContent = images.length > 0 ? `<img src="${images[0]}" alt="${product.name}">` : product.emoji;
-    const photoCount = images.length > 1 ? `<div style="position:absolute;top:6px;right:6px;background:rgba(0,0,0,0.5);color:white;border-radius:var(--radius-full);padding:1px 6px;font-size:0.65rem">📷 ${images.length}</div>` : '';
-    const isOutOfStock = product.available === false || product.stock === 0;
-    const outLabel = product.available === false ? 'Unavailable' : 'Sold Out';
+function _isAvailable(p) { return p.available !== false && p.stock !== 0; }
+function _price(amount) { return `<span class="rwf">RWF</span> ${(Number(amount) || 0).toLocaleString()}`; }
+
+function shopCard(p) {
+    const img = _images(p)[0];
+    const ok = _isAvailable(p);
+    const open = `navigate('product',{id:'${escJs(p.id)}',storeId:'${MAIN_STORE_ID}'})`;
     return `
-        <div class="product-card" data-category="${product.category}" data-name="${product.name.toLowerCase()}" onclick="navigate('product',{id:'${product.id}',storeId:'${storeId}'})">
-            <div class="product-img" style="position:relative">
-                ${imgContent}
-                ${photoCount}
-                ${isOutOfStock ? `<div style="position:absolute;inset:0;background:rgba(255,255,255,0.6);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.75rem;color:var(--red)">${outLabel.toUpperCase()}</div>` : ''}
+        <article class="pc ${ok ? '' : 'pc-off'}">
+            <a class="pc-link" href="#" onclick="${open};return false">
+                <span class="pc-img">${img ? `<img loading="lazy" decoding="async" src="${escUrl(img)}" alt="">` : `<span class="pc-emoji">${esc(p.emoji)}</span>`}</span>
+                <span class="pc-name">${esc(p.name)}</span>
+            </a>
+            <div class="pc-foot">
+                <span class="pc-price">${_price(p.price)}</span>
+                ${ok ? `<span class="pc-add" data-pid="${esc(p.id)}">${_addControl(p.id, p.name)}</span>`
+                     : `<span class="pc-none">${p.available === false ? 'Unavailable' : 'Sold out'}</span>`}
             </div>
-            <div class="product-info">
-                <div class="product-name">${product.name}</div>
-                <div class="product-price">${formatRWF(product.price)}</div>
-                <div class="product-actions">
-                    <button class="btn btn-primary btn-sm" onclick="event.stopPropagation();addProductToCart('${storeId}','${product.id}')" ${isOutOfStock ? 'disabled style="opacity:0.4;cursor:not-allowed"' : ''}>
-                        ${isOutOfStock ? outLabel : '+ Add'}
-                    </button>
-                </div>
-            </div>
-        </div>
-    `;
+        </article>`;
 }
 
-function addProductToCart(storeId, productId) {
-    Store.addToCart(storeId, productId);
-    updateNav();
+/** "Add" button that turns into a − 1 + stepper once the product is in the cart. */
+function _addControl(id, name) {
+    const item = Store.getCart(MAIN_STORE_ID).find(c => c.productId === id);
+    const js = escJs(id);
+    if (!item) return `<button class="add" onclick="setCardQty('${js}',1)" aria-label="Add ${esc(name)} to cart">${icon('plus', 18)}Add</button>`;
+    return `<span class="step">
+        <button onclick="setCardQty('${js}',${Number(item.qty) - 1})" aria-label="Remove one">${icon('minus', 18)}</button>
+        <b aria-live="polite">${Number(item.qty)}</b>
+        <button class="step-plus" onclick="setCardQty('${js}',${Number(item.qty) + 1})" aria-label="Add one more">${icon('plus', 18)}</button>
+    </span>`;
+}
+
+function setCardQty(id, qty) {
+    const inCart = Store.getCart(MAIN_STORE_ID).some(c => c.productId === id);
+    if (qty < 1) Store.removeFromCart(MAIN_STORE_ID, id);
+    else if (inCart) Store.updateCartQty(MAIN_STORE_ID, id, qty);
+    else Store.addToCart(MAIN_STORE_ID, id, qty);
+
+    const p = Store.getProduct(id);
+    document.querySelectorAll('.pc-add').forEach(el => {
+        if (el.dataset.pid !== String(id)) return;
+        const hadFocus = el.contains(document.activeElement);
+        el.innerHTML = _addControl(id, p ? p.name : '');
+        if (hadFocus) el.querySelector('.step-plus, .add').focus({ preventScroll: true });
+    });
     renderFloatingCart();
-    const prod = Store.getProduct(productId);
-    showToast(`${prod.emoji} ${prod.name} added!`);
 }
 
 // ═══════════════════════════════════════════
 // PRODUCT DETAIL
 // ═══════════════════════════════════════════
 function renderProductDetail(productId, storeId) {
-    const product = Store.getProduct(productId);
-    if (!product) return navigate('home');
+    const p = Store.getProduct(productId);
+    if (!p) return navigate('home');
+    const images = _images(p);
+    const ok = _isAvailable(p);
+    const cat = Store.getCategories().find(c => c.id === p.category);
+    const more = Store.getProducts().filter(o => o.category === p.category && o.id !== p.id && _isAvailable(o)).slice(0, 12);
+    const stock = p.available === false ? ['off', 'Unavailable right now']
+        : p.stock === 0 ? ['off', 'Sold out']
+        : p.stock != null && p.stock <= 5 ? ['low', `Only ${p.stock} left`] : ['in', 'In stock'];
 
-    const images = Array.isArray(product.images) && product.images.length > 0 ? product.images : (product.image ? [product.image] : []);
-    const isUnavailable = product.available === false || product.stock === 0;
-    const stockLabel = product.available === false
-        ? `<span style="color:var(--red);font-weight:700">🚫 Currently Unavailable</span>`
-        : product.stock === 0
-        ? `<span style="color:var(--red);font-weight:700">❌ Out of Stock</span>`
-        : product.stock <= 5 && product.stock != null
-        ? `<span style="color:var(--orange);font-weight:700">⚠️ Only ${product.stock} left!</span>`
-        : `<span style="color:var(--forest);font-weight:700">✅ In Stock</span>`;
-
-    const container = document.getElementById('page-container');
     window.scrollTo({ top: 0, behavior: 'instant' });
-    container.innerHTML = `
-        <div style="max-width:1000px;margin:0 auto">
-            <!-- Back button -->
-            <div style="padding:10px 12px">
-                <button class="btn btn-ghost btn-sm" onclick="navigateBack()" style="padding:6px 10px;font-size:0.82rem">← Back</button>
-            </div>
-
-            <div class="product-detail-grid" style="padding:0 12px">
-                <!-- Images -->
-                <div>
-                    <div style="width:100%;height:400px;border-radius:var(--radius-md);overflow:hidden;background:var(--cream);display:flex;align-items:center;justify-content:center;margin-bottom:8px;padding:12px">
-                        ${images.length > 0
-                            ? `<img src="${images[0]}" style="max-width:100%;max-height:100%;object-fit:contain" id="main-photo-img">`
-                            : `<span style="font-size:6rem">${product.emoji}</span>`}
-                    </div>
-                    ${images.length > 1 ? `
-                    <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px">
-                        ${images.map((img, i) => `
-                            <img src="${img}"
-                                onclick="document.getElementById('main-photo-img').src='${img}';document.querySelectorAll('.thumb').forEach(t=>t.style.border='2px solid var(--cream-dark)');this.style.border='2px solid var(--saffron)'"
-                                class="thumb"
-                                style="width:60px;height:60px;border-radius:8px;object-fit:cover;cursor:pointer;flex-shrink:0;border:${i===0?'2px solid var(--saffron)':'2px solid var(--cream-dark)'}">
-                        `).join('')}
+    document.getElementById('page-container').innerHTML = `
+        <div class="wrap">
+            <button class="back" onclick="navigateBack()">${icon('left', 18)}Back</button>
+            <div class="pd">
+                <div class="pd-media">
+                    <div class="pd-main">${images.length ? `<img src="${escUrl(images[0])}" alt="${esc(p.name)}" id="main-photo-img">` : `<span class="pd-emoji">${esc(p.emoji)}</span>`}</div>
+                    ${images.length > 1 ? `<div class="pd-thumbs">${images.map((img, i) => `
+                        <button class="thumb ${i === 0 ? 'on' : ''}" onclick="showProductPhoto(this)" aria-label="Photo ${i + 1}"><img src="${escUrl(img)}" alt=""></button>`).join('')}</div>` : ''}
+                </div>
+                <div class="pd-info">
+                    ${cat ? `<a class="pd-cat" href="#" onclick="homeBrowseCategory('${escJs(cat.id)}');return false">${esc(categoryLabel(cat))}</a>` : ''}
+                    <h1>${esc(p.name)}</h1>
+                    <p class="pd-price">${_price(p.price)}</p>
+                    <p class="stock stock-${stock[0]}">${esc(stock[1])}</p>
+                    ${ok ? `
+                    <div class="pd-buy">
+                        <span class="step step-lg">
+                            <button onclick="changeDetailQty(-1)" aria-label="One less">${icon('minus')}</button>
+                            <b id="detail-qty" aria-live="polite">1</b>
+                            <button onclick="changeDetailQty(1)" aria-label="One more">${icon('plus')}</button>
+                        </span>
+                        <button class="btn btn-primary btn-lg" onclick="addProductToCartQty('${escJs(storeId || MAIN_STORE_ID)}','${escJs(p.id)}')">Add to cart</button>
                     </div>` : ''}
-                </div>
-
-                <!-- Details -->
-                <div style="padding:4px 0">
-                    <div style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:var(--slate);margin-bottom:4px">
-                        ${Store.getCategories().find(c => c.id === product.category)?.name || ''}
-                    </div>
-                    <h1 style="margin-bottom:8px;font-size:1.5rem">${product.name}</h1>
-                    <div style="font-size:1.8rem;font-weight:800;color:var(--forest);margin-bottom:10px">${formatRWF(product.price)}</div>
-                    <div style="margin-bottom:12px">${stockLabel}</div>
-
-                    <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
-                        <div class="qty-control">
-                            <button onclick="changeDetailQty(-1)">−</button>
-                            <span id="detail-qty">1</span>
-                            <button onclick="changeDetailQty(1)">+</button>
-                        </div>
-                        <button class="btn btn-primary" style="flex:1;padding:12px;border-radius:var(--radius-md)"
-                            onclick="addProductToCartQty('${storeId}','${product.id}')"
-                            ${isUnavailable ? 'disabled style="opacity:0.4"' : ''}>
-                            ${isUnavailable ? (product.available === false ? 'Unavailable' : 'Out of Stock') : '🛒 Add to Cart'}
-                        </button>
-                    </div>
+                    <ul class="pd-facts">
+                        <li>${icon('truck')}Delivered in Kigali for ${formatRWF(Store.getDeliveryFee())}</li>
+                        <li>${icon('mobile')}Pay with MTN MoMo or cash on delivery</li>
+                    </ul>
                 </div>
             </div>
-        </div>
-    `;
+            ${more.length ? `<section class="pd-more"><div class="row-head"><h2>More in ${esc(categoryLabel(cat))}</h2></div><div class="row-track">${more.map(shopCard).join('')}</div></section>` : ''}
+        </div>`;
+}
+
+function showProductPhoto(btn) {
+    document.getElementById('main-photo-img').src = btn.querySelector('img').src;
+    document.querySelectorAll('.thumb').forEach(t => t.classList.toggle('on', t === btn));
 }
 
 function changeDetailQty(delta) {
@@ -507,99 +401,78 @@ function changeDetailQty(delta) {
 function addProductToCartQty(storeId, productId) {
     const qty = parseInt(document.getElementById('detail-qty').textContent) || 1;
     Store.addToCart(storeId, productId, qty);
-    updateNav();
     renderFloatingCart();
-    const prod = Store.getProduct(productId);
-    showToast(`${prod.emoji} ${prod.name} ×${qty} added!`);
+    showToast(`${qty} × ${Store.getProduct(productId).name} added to cart`);
 }
 
 // ═══════════════════════════════════════════
 // CART
 // ═══════════════════════════════════════════
+/** Cart lines joined to live products. Drops products that no longer exist, which would otherwise block checkout. */
+function _cartLines() {
+    const products = Store.getProducts();
+    const cart = Store.getCart(MAIN_STORE_ID);
+    const lines = cart.map(ci => ({ ...ci, product: products.find(p => p.id === ci.productId) })).filter(l => l.product);
+    if (products.length && lines.length < cart.length) {
+        Store.setCart(MAIN_STORE_ID, lines.map(({ productId, qty }) => ({ productId, qty })));
+    }
+    return lines;
+}
+
+function _totals(lines) {
+    const subtotal = lines.reduce((s, l) => s + l.product.price * l.qty, 0);
+    const delivery = Store.getDeliveryFee();
+    return { subtotal, delivery, total: subtotal + delivery };
+}
+
+function _sumLines(t) {
+    return `<dl class="sum">
+        <div><dt>Subtotal</dt><dd>${formatRWF(t.subtotal)}</dd></div>
+        <div><dt>Delivery</dt><dd>${formatRWF(t.delivery)}</dd></div>
+        <div class="sum-total"><dt>Total</dt><dd>${formatRWF(t.total)}</dd></div>
+    </dl>`;
+}
+
+function _lineImg(p) {
+    const img = _images(p)[0];
+    return `<span class="li-img">${img ? `<img loading="lazy" src="${escUrl(img)}" alt="">` : esc(p.emoji || '')}</span>`;
+}
+
 function renderCart() {
     const container = document.getElementById('page-container');
-    const cart = Store.getCart(MAIN_STORE_ID);
-    const hasItems = cart.length > 0;
-    let cartHtml = '';
-
-    if (hasItems) {
-        const products = Store.getProducts();
-        let subtotal = 0;
-        const itemCount = cart.reduce((s, ci) => s + ci.qty, 0);
-
-        const itemsHtml = cart.map(ci => {
-            const prod = products.find(p => p.id === ci.productId);
-            if (!prod) return '';
-            const lineTotal = prod.price * ci.qty;
-            subtotal += lineTotal;
-            const img = prod.image || (prod.images && prod.images[0]);
-            const imgContent = img
-                ? `<img src="${img}" alt="${esc(prod.name)}">`
-                : `<span class="mkc-item-emoji">${prod.emoji || '📦'}</span>`;
-            return `
-                <div class="mkc-item">
-                    <div class="mkc-item-img">${imgContent}</div>
-                    <div class="mkc-item-info">
-                        <h4>${esc(prod.name)}</h4>
-                        <div class="mkc-item-unit">${formatRWF(prod.price)} each</div>
-                        <div class="mkc-item-line">${formatRWF(lineTotal)}</div>
-                    </div>
-                    <div class="mkc-item-right">
-                        <button class="mkc-remove" onclick="removeCartItem('${MAIN_STORE_ID}','${prod.id}')" aria-label="Remove">✕</button>
-                        <div class="mkc-qty">
-                            <button onclick="updateQty('${MAIN_STORE_ID}','${prod.id}',${ci.qty - 1})">−</button>
-                            <span>${ci.qty}</span>
-                            <button onclick="updateQty('${MAIN_STORE_ID}','${prod.id}',${ci.qty + 1})">+</button>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }).join('');
-
-        const delivery = Store.getDeliveryFee();
-        const total = subtotal + delivery;
-
-        cartHtml = `
-            <div class="mkc-store-block">
-                <div class="mkc-store-head">
-                    <div class="mkc-store-name">🛒 Your Items</div>
-                    <div class="mkc-store-count">${itemCount} item${itemCount !== 1 ? 's' : ''}</div>
-                </div>
-
-                <div class="mkc-items">${itemsHtml}</div>
-
-                <div class="mkc-summary">
-                    <div class="mkc-sline"><span>Subtotal</span><span>${formatRWF(subtotal)}</span></div>
-                    <div class="mkc-sline"><span>Delivery fee</span><span>${formatRWF(delivery)}</span></div>
-                    <div class="mkc-sline mkc-total"><span>Total</span><span>${formatRWF(total)}</span></div>
-                </div>
-
-                <button class="mkc-checkout-btn" onclick="navigate('checkout',{storeId:'${MAIN_STORE_ID}'})">
-                    Checkout · ${formatRWF(total)}
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.5"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-                </button>
-            </div>
-        `;
+    const lines = _cartLines();
+    if (!lines.length) {
+        container.innerHTML = `<div class="wrap"><div class="blank">${icon('cart', 40)}<h1>Your cart is empty</h1>
+            <p>Add a few things and they’ll show up here.</p>
+            <button class="btn btn-primary btn-lg" onclick="navigate('home')">Start shopping</button></div></div>`;
+        return;
     }
-
+    const t = _totals(lines);
+    const count = lines.reduce((s, l) => s + l.qty, 0);
     container.innerHTML = `
-        <div class="mkc-page">
-            <div class="mkc-header">
-                <button class="mkc-back" onclick="navigate('home')" aria-label="Back">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--coffee)" stroke-width="2.5"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
-                </button>
-                <h1>Your Cart</h1>
+        <div class="wrap">
+            <h1 class="page-title">Your cart <span>${count} item${count === 1 ? '' : 's'}</span></h1>
+            <div class="split">
+                <ul class="lines">${lines.map(({ product: p, qty }) => `
+                    <li class="line">
+                        ${_lineImg(p)}
+                        <div class="line-info"><h2>${esc(p.name)}</h2><p>${formatRWF(p.price)} each</p></div>
+                        <span class="step">
+                            <button onclick="updateQty('${MAIN_STORE_ID}','${escJs(p.id)}',${qty - 1})" aria-label="Remove one">${icon(qty === 1 ? 'trash' : 'minus', 18)}</button>
+                            <b>${qty}</b>
+                            <button onclick="updateQty('${MAIN_STORE_ID}','${escJs(p.id)}',${qty + 1})" aria-label="Add one more">${icon('plus', 18)}</button>
+                        </span>
+                        <b class="line-total">${formatRWF(p.price * qty)}</b>
+                    </li>`).join('')}
+                </ul>
+                <aside class="panel side">
+                    <h2>Order summary</h2>
+                    ${_sumLines(t)}
+                    <button class="btn btn-primary btn-lg btn-full" onclick="navigate('checkout',{storeId:'${MAIN_STORE_ID}'})">Go to checkout</button>
+                    <a class="quiet" href="#" onclick="navigate('home');return false">Keep shopping</a>
+                </aside>
             </div>
-            ${hasItems ? cartHtml : `
-                <div class="mkc-empty">
-                    <div class="mkc-empty-icon">🛒</div>
-                    <h3>Your cart is empty</h3>
-                    <p>Browse fresh products and add your favourites</p>
-                    <button class="mkc-checkout-btn" style="max-width:240px;margin:16px auto 0" onclick="navigate('home')">Start Shopping</button>
-                </div>
-            `}
-        </div>
-    `;
+        </div>`;
 }
 
 function updateQty(storeId, productId, qty) {
@@ -622,144 +495,104 @@ function removeCartItem(storeId, productId) {
 function renderCheckout(storeId) {
     const user = Store.getCurrentUser();
     const isGuest = !user || user.role !== 'customer';
-    const store = STORES.find(s => s.id === storeId);
-    if (!store) return navigate('cart');
-    const cart = Store.getCart(storeId);
-    if (cart.length === 0) return navigate('cart');
+    if (!STORES.find(s => s.id === storeId)) return navigate('cart');
+    const lines = _cartLines();
+    if (!lines.length) return navigate('cart');
+    const t = _totals(lines);
+    const code = Store.getMomoCode();
+    const u = isGuest ? {} : user;
 
-    const products = Store.getProducts();
-    let subtotal = 0;
-    const items = cart.map(ci => {
-        const p = products.find(pr => pr.id === ci.productId);
-        subtotal += p.price * ci.qty;
-        return { ...ci, name: p.name, emoji: p.emoji, price: p.price };
-    });
-    const delivery = Store.getDeliveryFee();
-    const total = subtotal + delivery;
+    // The form always opens on MoMo with no screenshot, so clear any earlier choice
+    selectedPayment = 'mtn';
+    paymentProofData = null;
 
-    const container = document.getElementById('page-container');
-    container.innerHTML = `
-        <div class="checkout-layout">
-            <div>
-                <h2 style="margin-bottom:var(--gap-md);font-size:1.3rem">Checkout</h2>
+    const field = (id, label, input, hint) => `<div class="form-group"><label for="${id}">${label}</label>${input}${hint ? `<p class="hint">${hint}</p>` : ''}</div>`;
 
-                ${isGuest ? `
-                <div class="card" style="margin-bottom:var(--gap-md)">
-                    <div class="card-body">
-                        <h3 style="font-family:var(--font-body);font-weight:700;margin-bottom:10px;font-size:0.95rem">Your Details</h3>
-                        <p style="color:var(--slate);font-size:0.82rem;margin-bottom:var(--gap-md)">Guest checkout. <a href="#" onclick="navigate('login');return false">Sign in</a> for faster checkout.</p>
+    document.getElementById('page-container').innerHTML = `
+        <div class="wrap">
+            <button class="back" onclick="navigate('cart')">${icon('left', 18)}Back to cart</button>
+            <h1 class="page-title">Checkout</h1>
+            <div class="split">
+                <div class="form-col">
+                    <section class="panel">
+                        <h2>Delivery details</h2>
+                        ${isGuest ? `<p class="panel-note">Ordering as a guest. <a href="#" onclick="navigate('login');return false">Sign in</a> to fill this in faster.</p>
+                            ${field('checkout-name', 'Full name', '<input type="text" class="form-input" id="checkout-name" autocomplete="name">')}` : ''}
+                        ${field('checkout-address', 'Delivery address in Kigali', `<textarea class="form-input" id="checkout-address" rows="2" autocomplete="street-address" placeholder="Street, house number and a nearby landmark">${esc(u.address || '')}</textarea>`)}
                         <div class="form-row">
-                            <div class="form-group"><label>Full Name *</label><input type="text" class="form-input" id="checkout-name" placeholder="Your full name"></div>
-                            <div class="form-group"><label>Phone *</label><input type="tel" class="form-input" id="checkout-phone" placeholder="+250 7XX XXX XXX"></div>
+                            ${field('checkout-phone', 'Phone', `<input type="tel" class="form-input" id="checkout-phone" autocomplete="tel" placeholder="+250 7XX XXX XXX" value="${esc(u.phone || '')}">`)}
+                            ${field('checkout-email', 'Email (optional)', `<input type="email" class="form-input" id="checkout-email" autocomplete="email" value="${esc(u.email || '')}">`)}
                         </div>
-                        <div class="form-group"><label>Email</label><input type="email" class="form-input" id="checkout-email" placeholder="your@email.com (optional)"></div>
-                        <div class="form-group"><label>Delivery Address *</label><textarea class="form-input" id="checkout-address" rows="2" placeholder="Your address in Kigali"></textarea></div>
-                    </div>
-                </div>
-                ` : `
-                <div class="card" style="margin-bottom:var(--gap-md)">
-                    <div class="card-body">
-                        <h3 style="font-family:var(--font-body);font-weight:700;margin-bottom:10px;font-size:0.95rem">Delivery Address</h3>
-                        <div class="form-group"><label>Address</label><textarea class="form-input" id="checkout-address" rows="2">${user.address || ''}</textarea></div>
-                        <div class="form-row">
-                            <div class="form-group"><label>Phone</label><input type="tel" class="form-input" id="checkout-phone" value="${user.phone || ''}"></div>
-                            <div class="form-group"><label>Email</label><input type="email" class="form-input" id="checkout-email" value="${user.email || ''}"></div>
+                        <label class="check"><input type="checkbox" id="business-toggle" onchange="toggleBusinessFields()"><span>This order is for a business and needs a TIN invoice</span></label>
+                        <div id="business-fields" style="display:none">
+                            <div class="form-row">
+                                ${field('checkout-business-name', 'Business name', '<input type="text" class="form-input" id="checkout-business-name" autocomplete="organization">')}
+                                ${field('checkout-tin', 'TIN number', '<input type="text" class="form-input" id="checkout-tin" inputmode="numeric">')}
+                            </div>
+                            <p class="hint">These will appear on your invoice.</p>
                         </div>
-                    </div>
-                </div>
-                `}
+                    </section>
 
-                <div class="card" style="margin-bottom:var(--gap-md)">
-                    <div class="card-body">
-                        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:0.9rem;font-weight:600">
-                            <input type="checkbox" id="business-toggle" onchange="toggleBusinessFields()" style="width:16px;height:16px">
-                            🏢 Ordering for a business? (for TIN invoice)
-                        </label>
-                        <div id="business-fields" style="display:none;margin-top:12px">
-                            <div class="form-group"><label>Business Name</label><input type="text" class="form-input" id="checkout-business-name" placeholder="Company / business name"></div>
-                            <div class="form-group"><label>TIN Number</label><input type="text" class="form-input" id="checkout-tin" placeholder="Tax Identification Number"></div>
-                            <p style="font-size:0.75rem;color:var(--slate);margin-top:2px">These will appear on your invoice for tax purposes.</p>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="card" style="margin-bottom:var(--gap-md)">
-                    <div class="card-body">
-                        <h3 style="font-family:var(--font-body);font-weight:700;margin-bottom:10px;font-size:0.95rem">Payment Method</h3>
+                    <section class="panel">
+                        <h2>Payment</h2>
                         <div class="payment-options">
                             <label class="payment-option selected" onclick="selectPayment(this,'mtn')">
-                                <input type="radio" name="payment" value="mtn" checked>
-                                <span class="payment-icon">📱</span>
-                                <div><div class="payment-label">MTN Mobile Money</div><div class="payment-desc">Send to MoMo Pay code</div></div>
+                                <input type="radio" name="payment" value="mtn" checked>${icon('mobile', 24)}
+                                <span><b>MTN Mobile Money</b><small>Pay now and upload a screenshot</small></span>
                             </label>
                             <label class="payment-option" onclick="selectPayment(this,'cod')">
-                                <input type="radio" name="payment" value="cod">
-                                <span class="payment-icon">💵</span>
-                                <div><div class="payment-label">Cash on Delivery</div><div class="payment-desc">Pay when you receive</div></div>
+                                <input type="radio" name="payment" value="cod">${icon('cash', 24)}
+                                <span><b>Cash on delivery</b><small>Pay when your order arrives</small></span>
                             </label>
                         </div>
-                        <div id="momo-fields" style="margin-top:var(--gap-md)">
-                            <div style="background:var(--cream);border:2px solid var(--saffron-light);border-radius:var(--radius-md);padding:var(--gap-md);margin-bottom:var(--gap-md)">
-                                <div style="font-weight:700;margin-bottom:6px;font-size:0.9rem">📱 Send <span style="color:var(--forest)">${formatRWF(total)}</span> to:</div>
-                                <div style="background:white;border-radius:var(--radius-md);padding:12px;border:1px solid var(--cream-dark)">
-                                    <div style="font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--slate);margin-bottom:3px">MoMo Pay Code</div>
-                                    <div style="font-family:var(--font-mono);font-size:1.8rem;font-weight:700;color:var(--coffee);letter-spacing:3px">${Store.getMomoCode()}</div>
-                                    <div style="font-size:0.85rem;font-weight:600;color:var(--coffee);margin-top:2px">${Store.getMomoAccountName()}</div>
-                                    <div style="font-size:0.78rem;color:var(--slate);margin-top:2px">Dial: <b>*182*8*1*${Store.getMomoCode()}#</b></div>
-                                </div>
-                                <div style="font-size:0.75rem;color:var(--light-slate);margin-top:8px">After sending, upload a screenshot below.</div>
-                            </div>
-                            <div class="form-group"><label>Your MoMo Number</label><input type="tel" class="form-input" id="momo-number" placeholder="07X XXX XXXX"></div>
-                            <div class="form-group">
-                                <label>Payment Screenshot *</label>
-                                <div class="upload-zone" id="proof-upload-zone" onclick="document.getElementById('proof-file').click()">
-                                    <div class="upload-icon">📸</div>
-                                    <p>Tap to upload screenshot</p>
-                                    <p class="upload-hint">JPG, PNG — max 2MB</p>
-                                </div>
-                                <input type="file" id="proof-file" accept="image/*" style="display:none" onchange="previewPaymentProof(this)">
-                                <div id="proof-preview" style="display:none;margin-top:8px;position:relative">
-                                    <img id="proof-preview-img" class="upload-preview" style="width:160px;height:auto;max-height:240px">
-                                    <button class="btn btn-ghost btn-sm" style="position:absolute;top:2px;right:2px;background:white" onclick="clearPaymentProof()">✕</button>
-                                </div>
-                            </div>
+                        <div id="momo-fields">
+                            <ol class="momo">
+                                <li><h3>Send ${formatRWF(t.total)}</h3>
+                                    <p>Dial <b class="num">*182*8*1*${esc(code)}#</b> or pay this MoMo code:</p>
+                                    <div class="momo-code"><span><b class="num">${esc(code)}</b><small>${esc(Store.getMomoAccountName())}</small></span>
+                                        <button type="button" class="btn btn-outline" onclick="copyMomoCode('${escJs(code)}')">${icon('copy', 18)}Copy code</button></div>
+                                </li>
+                                <li><h3>Upload your payment screenshot</h3>
+                                    ${field('momo-number', 'MoMo number you paid from', '<input type="tel" class="form-input" id="momo-number" placeholder="07X XXX XXXX">')}
+                                    <button type="button" class="upload-zone" id="proof-upload-zone" onclick="document.getElementById('proof-file').click()">
+                                        ${icon('upload', 24)}<b>Choose screenshot</b><small>JPG or PNG, up to 2MB</small>
+                                    </button>
+                                    <input type="file" id="proof-file" accept="image/*" style="display:none" onchange="previewPaymentProof(this)" aria-label="Payment screenshot">
+                                    <div id="proof-preview" style="display:none">
+                                        <img id="proof-preview-img" alt="Your payment screenshot">
+                                        <button type="button" class="btn btn-outline" onclick="clearPaymentProof()">Choose another</button>
+                                    </div>
+                                </li>
+                            </ol>
                         </div>
-                    </div>
+                    </section>
                 </div>
 
-                <button class="btn btn-primary btn-full" style="padding:14px;font-size:0.95rem;border-radius:var(--radius-md)" onclick="placeOrder('${storeId}',${total})">
-                    Place Order — ${formatRWF(total)}
-                </button>
+                <aside class="panel side">
+                    <h2>Order summary</h2>
+                    <ul class="mini">${lines.map(l => `<li>${_lineImg(l.product)}<span>${esc(l.product.name)}<small>${l.qty} × ${formatRWF(l.product.price)}</small></span><b>${formatRWF(l.product.price * l.qty)}</b></li>`).join('')}</ul>
+                    ${_sumLines(t)}
+                    <button class="btn btn-primary btn-lg btn-full" onclick="submitOrder(this,'${escJs(storeId)}',${t.total})">Place order</button>
+                </aside>
             </div>
-            <div class="checkout-summary">
-                <h3 style="margin-bottom:12px">Order Summary</h3>
-                ${items.map(it => `
-                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:10px 0;border-bottom:1px solid var(--cream-dark)">
-                        <div style="display:flex;gap:10px;align-items:flex-start;min-width:0">
-                            <span style="background:var(--forest);color:white;font-size:0.72rem;font-weight:700;min-width:22px;height:22px;border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px">${it.qty}×</span>
-                            <div style="min-width:0">
-                                <div style="font-size:0.88rem;color:var(--coffee);font-weight:500;line-height:1.3">${it.name}</div>
-                                <div style="font-size:0.75rem;color:var(--light-slate);margin-top:1px">${formatRWF(it.price)} each</div>
-                            </div>
-                        </div>
-                        <div style="font-weight:600;color:var(--coffee);white-space:nowrap;font-size:0.88rem">${formatRWF(it.price * it.qty)}</div>
-                    </div>
-                `).join('')}
-                <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0 4px">
-                    <span style="color:var(--slate);font-size:0.88rem">Subtotal</span>
-                    <span style="color:var(--coffee);font-size:0.88rem">${formatRWF(subtotal)}</span>
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0">
-                    <span style="color:var(--slate);font-size:0.88rem">Delivery fee</span>
-                    <span style="font-size:0.88rem">${formatRWF(delivery)}</span>
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0 0;margin-top:6px;border-top:2px solid var(--cream-dark)">
-                    <span style="font-weight:700;font-size:1.05rem;color:var(--coffee)">Total</span>
-                    <span style="font-weight:800;font-size:1.15rem;color:var(--forest)">${formatRWF(total)}</span>
-                </div>
-            </div>
-        </div>
-    `;
+        </div>`;
+}
+
+/** Stops a double tap from sending the same order twice. */
+async function submitOrder(btn, storeId, total) {
+    btn.disabled = true;
+    btn.textContent = 'Placing order…';
+    const before = Store.getOrders().length;
+    await placeOrder(storeId, total);
+    if (Store.getOrders().length === before) {
+        btn.disabled = false;
+        btn.textContent = 'Place order';
+    }
+}
+
+async function copyMomoCode(code) {
+    try { await navigator.clipboard.writeText(code); showToast('MoMo code copied'); }
+    catch (e) { showToast('Could not copy. The code is ' + code, 'info'); }
 }
 
 let selectedPayment = 'mtn';
@@ -872,7 +705,6 @@ async function placeOrder(storeId, total) {
         paymentProofData = null;
         selectedPayment = 'mtn'; // Reset to default
         updateNav();
-        showEmailPreview('order-confirmation', order);
         setTimeout(() => navigate('order-success', { orderId }), 500);
     } catch (err) {
         console.error('Order error:', err);
@@ -883,75 +715,70 @@ async function placeOrder(storeId, total) {
 function renderOrderSuccess(orderId) {
     const order = Store.getOrders().find(o => o.id === orderId);
     const isMomo = order && order.payment_method !== 'cod';
-    const container = document.getElementById('page-container');
-    container.innerHTML = `
-        <div style="text-align:center;padding:var(--gap-xl) var(--gap-md)">
-            <div style="font-size:4rem;margin-bottom:var(--gap-sm)">🛒</div>
-            <h1 style="font-size:1.5rem">Order Placed!</h1>
-            <p style="color:var(--slate);font-size:0.9rem;margin:var(--gap-sm) auto;max-width:400px">
-                Your order <b>${orderId}</b> has been placed.
-                ${isMomo ? 'Payment screenshot is being reviewed.' : 'You\'ll pay cash on delivery.'}
-            </p>
-            <div style="display:flex;gap:10px;justify-content:center;margin-top:var(--gap-lg)">
-                <button class="btn btn-primary" onclick="navigate('my-orders')">View Orders</button>
-                <button class="btn btn-outline" onclick="navigate('home')">Continue Shopping</button>
+    const signedIn = !!Store.getCurrentUser();
+    document.getElementById('page-container').innerHTML = `
+        <div class="wrap"><div class="blank done">
+            <span class="done-mark">${icon('check', 40)}</span>
+            <h1>Order placed</h1>
+            <p>Your order number is <b class="num">${esc(orderId)}</b>. ${isMomo ? 'We’re checking your payment screenshot.' : 'You’ll pay cash when it arrives.'}</p>
+            <div class="blank-actions">
+                ${signedIn ? `<button class="btn btn-primary btn-lg" onclick="navigate('my-orders')">View my orders</button>` : ''}
+                <button class="btn ${signedIn ? 'btn-outline' : 'btn-primary'} btn-lg" onclick="navigate('home')">Keep shopping</button>
             </div>
-        </div>
-    `;
+            ${order ? `<section class="panel receipt">
+                <h2>Your order</h2>
+                <ul class="mini">${order.items.map(it => `<li><span>${esc(it.name)}<small>Quantity ${esc(it.qty)}</small></span><b>${formatRWF(it.price * it.qty)}</b></li>`).join('')}</ul>
+                <dl class="sum"><div class="sum-total"><dt>Total with delivery</dt><dd>${formatRWF(order.total)}</dd></div></dl>
+                <p>Delivering to ${esc(order.customer_address || '')}</p>
+            </section>` : ''}
+        </div></div>`;
 }
 
 function renderMyOrders() {
     const user = Store.getCurrentUser();
     if (!user) return navigate('login');
     const orders = Store.getOrders().filter(o => o.customer_id === user.id);
-    const container = document.getElementById('page-container');
-    container.innerHTML = `
-        <div class="container" style="padding:var(--gap-lg) 12px;max-width:900px;margin:0 auto">
-            <h1 style="font-size:1.4rem">My Orders</h1>
-            <p style="color:var(--slate);margin-bottom:var(--gap-md);font-size:0.85rem">${orders.length} order${orders.length!==1?'s':''}</p>
-            ${orders.length === 0 ? '<div class="empty-state"><div class="empty-icon">📋</div><h3>No orders yet</h3><p>Place your first order!</p></div>' : ''}
-            ${orders.map(o => `
-                <div class="card" style="margin-bottom:8px">
-                    <div class="card-body" style="padding:12px">
-                        <div style="display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:6px">
-                            <div>
-                                <h3 style="font-family:var(--font-body);font-weight:700;font-size:0.9rem">${o.id}</h3>
-                                <div style="font-size:0.78rem;color:var(--slate)">${STORES.find(s => s.id === o.store_id)?.name || o.store_id} · ${formatDate(o.created_at)}</div>
-                            </div>
-                            <div style="text-align:right">
-                                ${statusTag(o.status)}
-                                <div style="font-weight:700;color:var(--forest);margin-top:2px;font-size:0.9rem">${formatRWF(o.total)}</div>
-                            </div>
-                        </div>
-                        <div style="margin-top:6px;font-size:0.78rem;color:var(--slate)">
-                            ${o.items.map(it => `${it.emoji} ${it.name} x${it.qty}`).join(' · ')}
-                        </div>
-                    </div>
-                </div>
-            `).join('')}
-        </div>
-    `;
+    const steps = ['Placed', 'Confirmed', 'On the way', 'Delivered'];
+    const reached = { 'awaiting-payment': 0, pending: 0, confirmed: 1, delivering: 2, delivered: 3 };
+    document.getElementById('page-container').innerHTML = `
+        <div class="wrap narrow">
+            <h1 class="page-title">My orders <span>${orders.length}</span></h1>
+            ${orders.length ? '' : `<div class="blank">${icon('box', 40)}<h2>No orders yet</h2><p>Your orders will show up here once you place one.</p><button class="btn btn-primary btn-lg" onclick="navigate('home')">Start shopping</button></div>`}
+            ${orders.map(o => {
+                const at = reached[o.status];
+                return `
+                <article class="panel order">
+                    <header><div><h2 class="num">${esc(o.id)}</h2><p>${formatDate(o.created_at)}</p></div>
+                        <div class="order-right">${statusTag(o.status)}<b>${formatRWF(o.total)}</b></div></header>
+                    ${at === undefined ? '' : `<ol class="track">${steps.map((s, i) => `<li class="${i <= at ? 'on' : ''}" ${i === at ? 'aria-current="step"' : ''}>${s}</li>`).join('')}</ol>`}
+                    <p class="order-items">${o.items.map(it => `${esc(it.name)} × ${esc(it.qty)}`).join(', ')}</p>
+                </article>`;
+            }).join('')}
+            <button class="btn btn-ghost orders-out" onclick="doLogout()">Sign out</button>
+        </div>`;
 }
 
 // ═══════════════════════════════════════════
 // AUTH
 // ═══════════════════════════════════════════
+/** Sign-in page frame: form beside a photo of the shop. */
+function _authPage(title, sub, form) {
+    const photo = (Store.getActiveHeroPhotos()[0] || {}).image || DEFAULT_HERO_PHOTO;
+    document.getElementById('page-container').innerHTML = `
+        <div class="auth">
+            <div class="auth-photo"><img src="${escUrl(resizedImage(photo, 1400))}" data-original="${escUrl(photo)}" onerror="imageFallback(this)" alt=""></div>
+            <div class="auth-form"><h1>${title}</h1><p class="auth-sub">${sub}</p>${form}</div>
+        </div>`;
+}
+
 function renderLogin() {
-    const container = document.getElementById('page-container');
-    container.innerHTML = `
-        <div class="auth-page">
-            <div class="auth-card">
-                <div class="auth-logo"><div class="logo-mark">P</div><span style="font-family:var(--font-display);font-size:1.2rem;color:var(--coffee)">Patel Stores</span></div>
-                <h2 style="font-size:1.3rem">Welcome Back</h2>
-                <p class="auth-sub">Sign in to your account</p>
-                <div class="form-group"><label>Email</label><input type="email" class="form-input" id="login-email" placeholder="your@email.com"></div>
-                <div class="form-group"><label>Password</label><input type="password" class="form-input" id="login-password" placeholder="••••••••"></div>
-                <button class="btn btn-primary btn-full" onclick="doCustomerLogin()">Sign In</button>
-                <div class="auth-divider">or</div>
-                <button class="btn btn-outline btn-full" onclick="navigate('register')">Create an Account</button>
-            </div>
-        </div>
-    `;
+    _authPage('Sign in', 'See your orders and check out faster.', `
+        <form onsubmit="doCustomerLogin();return false">
+            <div class="form-group"><label for="login-email">Email</label><input type="email" class="form-input" id="login-email" autocomplete="email"></div>
+            <div class="form-group"><label for="login-password">Password</label><input type="password" class="form-input" id="login-password" autocomplete="current-password"></div>
+            <button class="btn btn-primary btn-lg btn-full">Sign in</button>
+        </form>
+        <p class="auth-alt">New here? <a href="#" onclick="navigate('register');return false">Create an account</a></p>`);
 }
 
 async function doCustomerLogin() {
@@ -981,53 +808,25 @@ async function doCustomerLogin() {
 
 // ✅ NEW FUNCTION: SHOW ADMIN REDIRECT MESSAGE
 function showAdminRedirectMessage() {
-    const container = document.getElementById('page-container');
-    container.innerHTML = `
-        <div class="auth-page">
-            <div class="auth-card" style="text-align:center;max-width:400px">
-                <div style="font-size:3rem;margin-bottom:var(--gap-md)">👤</div>
-                <h2 style="font-size:1.3rem;color:var(--coffee)">Admin Account Detected</h2>
-                <p class="auth-sub" style="margin-bottom:var(--gap-lg)">
-                    This is an admin account. Please use the staff portal to login.
-                </p>
-                
-                <button class="btn btn-primary btn-full" onclick="window.location.href='/admin-portal.html'" style="margin-bottom:var(--gap-md)">
-                    Go to Staff Portal →
-                </button>
-                
-                <button class="btn btn-outline btn-full" onclick="navigate('login')">
-                    Back to Customer Login
-                </button>
-                
-                <div style="margin-top:var(--gap-lg);padding:var(--gap-md);background:var(--cream-light);border-radius:8px;font-size:0.85rem;color:var(--slate)">
-                    <strong>💡 Tip:</strong> Staff members should use the staff portal for admin access.
-                </div>
-            </div>
-        </div>
-    `;
+    _authPage('This is a staff account', 'Please sign in through the staff portal instead.', `
+        <button class="btn btn-primary btn-lg btn-full" onclick="navigate('staff-login')">Go to staff portal</button>
+        <p class="auth-alt"><a href="#" onclick="navigate('login');return false">Back to customer sign in</a></p>`);
 }
 
 function renderRegister() {
-    const container = document.getElementById('page-container');
-    container.innerHTML = `
-        <div class="auth-page">
-            <div class="auth-card">
-                <div class="auth-logo"><div class="logo-mark">P</div><span style="font-family:var(--font-display);font-size:1.2rem;color:var(--coffee)">Patel Stores</span></div>
-                <h2 style="font-size:1.3rem">Create Account</h2>
-                <p class="auth-sub">Join Patel Stores today</p>
-                <div class="form-row">
-                    <div class="form-group"><label>First Name</label><input type="text" class="form-input" id="reg-first" placeholder="Jean"></div>
-                    <div class="form-group"><label>Last Name</label><input type="text" class="form-input" id="reg-last" placeholder="Baptiste"></div>
-                </div>
-                <div class="form-group"><label>Email</label><input type="email" class="form-input" id="reg-email" placeholder="your@email.com"></div>
-                <div class="form-group"><label>Phone</label><input type="tel" class="form-input" id="reg-phone" placeholder="+250 7XX XXX XXX"></div>
-                <div class="form-group"><label>Delivery Address</label><textarea class="form-input" id="reg-address" rows="2" placeholder="Your address in Kigali"></textarea></div>
-                <div class="form-group"><label>Password</label><input type="password" class="form-input" id="reg-password" placeholder="Minimum 6 characters"></div>
-                <button class="btn btn-primary btn-full" onclick="doRegister()">Create Account</button>
-                <div style="text-align:center;margin-top:var(--gap-md)"><span style="font-size:0.85rem;color:var(--slate)">Have an account? </span><a href="#" onclick="navigate('login');return false">Sign In</a></div>
+    _authPage('Create an account', 'Save your details and follow your orders.', `
+        <form onsubmit="doRegister();return false">
+            <div class="form-row">
+                <div class="form-group"><label for="reg-first">First name</label><input type="text" class="form-input" id="reg-first" autocomplete="given-name"></div>
+                <div class="form-group"><label for="reg-last">Last name</label><input type="text" class="form-input" id="reg-last" autocomplete="family-name"></div>
             </div>
-        </div>
-    `;
+            <div class="form-group"><label for="reg-email">Email</label><input type="email" class="form-input" id="reg-email" autocomplete="email"></div>
+            <div class="form-group"><label for="reg-phone">Phone</label><input type="tel" class="form-input" id="reg-phone" autocomplete="tel" placeholder="+250 7XX XXX XXX"></div>
+            <div class="form-group"><label for="reg-address">Delivery address (optional)</label><textarea class="form-input" id="reg-address" rows="2" autocomplete="street-address"></textarea></div>
+            <div class="form-group"><label for="reg-password">Password</label><input type="password" class="form-input" id="reg-password" autocomplete="new-password"><p class="hint">At least 6 characters</p></div>
+            <button class="btn btn-primary btn-lg btn-full">Create account</button>
+        </form>
+        <p class="auth-alt">Have an account? <a href="#" onclick="navigate('login');return false">Sign in</a></p>`);
 }
 
 async function doRegister() {
@@ -1050,31 +849,20 @@ async function doRegister() {
 }
 
 function renderStaffLogin() {
-    const container = document.getElementById('page-container');
-    container.innerHTML = `
-        <div class="auth-page" style="background:var(--coffee)">
-            <div class="auth-card">
-                <div class="auth-logo"><div class="logo-mark">P</div><span style="font-family:var(--font-display);font-size:1.2rem;color:var(--coffee)">Staff Portal</span></div>
-                <h2 style="font-size:1.2rem">Staff Sign In</h2>
-                <p class="auth-sub">Admin or Driver access only</p>
-                <div class="tabs" style="margin-bottom:var(--gap-md)">
-                    <button class="tab active" onclick="switchStaffTab('admin',this)">Admin</button>
-                    <button class="tab" onclick="switchStaffTab('driver',this)">Driver</button>
-                </div>
-                <div id="staff-form-admin">
-                    <div class="form-group"><label>Email</label><input type="email" class="form-input" id="staff-email" placeholder="your@email.com"></div>
-                    <div class="form-group"><label>Password</label><input type="password" class="form-input" id="staff-password" placeholder="••••••••"></div>
-                    <button class="btn btn-primary btn-full" onclick="doStaffLogin('admin')">Sign In as Admin</button>
-                </div>
-                <div id="staff-form-driver" style="display:none">
-                    <div class="form-group"><label>Email</label><input type="email" class="form-input" id="driver-email" placeholder="your@email.com"></div>
-                    <div class="form-group"><label>Password</label><input type="password" class="form-input" id="driver-password" placeholder="••••••••"></div>
-                    <button class="btn btn-secondary btn-full" onclick="doStaffLogin('driver')">Sign In as Driver</button>
-                </div>
-                <div style="text-align:center;margin-top:var(--gap-md)"><a href="#" onclick="navigate('login');return false" style="font-size:0.82rem;color:var(--slate)">← Back to Customer Login</a></div>
-            </div>
+    const form = (role, email, pass, label) => `
+        <form onsubmit="doStaffLogin('${role}');return false">
+            <div class="form-group"><label for="${email}">Email</label><input type="email" class="form-input" id="${email}" autocomplete="email"></div>
+            <div class="form-group"><label for="${pass}">Password</label><input type="password" class="form-input" id="${pass}" autocomplete="current-password"></div>
+            <button class="btn btn-primary btn-lg btn-full">${label}</button>
+        </form>`;
+    _authPage('Staff portal', 'For Patel Stores admins and drivers.', `
+        <div class="tabs">
+            <button class="tab active" onclick="switchStaffTab('admin',this)">Admin</button>
+            <button class="tab" onclick="switchStaffTab('driver',this)">Driver</button>
         </div>
-    `;
+        <div id="staff-form-admin">${form('admin', 'staff-email', 'staff-password', 'Sign in as admin')}</div>
+        <div id="staff-form-driver" style="display:none">${form('driver', 'driver-email', 'driver-password', 'Sign in as driver')}</div>
+        <p class="auth-alt"><a href="#" onclick="navigate('login');return false">Back to customer sign in</a></p>`);
 }
 
 function switchStaffTab(tab, el) {

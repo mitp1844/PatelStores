@@ -105,14 +105,14 @@ function orderCard(o, showActions = false) {
     return `
         <div class="card" style="margin-bottom:8px;border-left:3px solid ${statusColor}">
             <div class="card-body" style="padding:12px">
-                <div style="display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:6px;margin-bottom:6px;cursor:pointer" onclick="showOrderDetail('${o.id}')" title="Click to enlarge">
+                <div style="display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:6px;margin-bottom:6px;cursor:pointer" onclick="showOrderDetail('${escJs(o.id)}')" title="Click to enlarge">
                     <div>
                         <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px">
-                            <span style="font-weight:700;font-family:var(--font-mono);font-size:0.82rem">${o.id}</span>
+                            <span style="font-weight:700;font-family:var(--font-mono);font-size:0.82rem">${esc(o.id)}</span>
                             ${statusTag(o.status)}
                             <span style="font-size:0.7rem;color:var(--light-slate)">🔍</span>
                         </div>
-                        <div style="font-size:0.78rem;color:var(--slate)">${store?.name?.replace('Patel ','') || ''}</div>
+                        <div style="font-size:0.78rem;color:var(--slate)">${esc(store?.name?.replace('Patel ','') || '')}</div>
                     </div>
                     <div style="text-align:right">
                         <div style="font-weight:800;color:var(--forest);font-size:1rem">${formatRWF(o.total)}</div>
@@ -121,45 +121,45 @@ function orderCard(o, showActions = false) {
                 </div>
                 <div style="background:#F0F7F4;border-radius:8px;padding:8px 10px;margin-bottom:8px">
                     <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--light-slate);margin-bottom:4px">Customer</div>
-                    <div style="font-size:0.85rem;font-weight:600;color:var(--coffee)">👤 ${o.customer_name || 'Guest'}</div>
-                    ${o.business_name ? `<div style="font-size:0.8rem;color:var(--coffee);margin-top:2px">🏢 ${o.business_name}</div>` : ''}
-                    ${o.tin_number ? `<div style="font-size:0.8rem;color:var(--slate);margin-top:2px">🧾 TIN: ${o.tin_number}</div>` : ''}
-                    <div style="font-size:0.8rem;color:var(--slate);margin-top:2px">📞 ${o.customer_phone || 'No phone'}</div>
-                    <div style="font-size:0.8rem;color:var(--slate);margin-top:2px">📍 ${o.customer_address || 'No address'}</div>
+                    <div style="font-size:0.85rem;font-weight:600;color:var(--coffee)">👤 ${esc(o.customer_name || 'Guest')}</div>
+                    ${o.business_name ? `<div style="font-size:0.8rem;color:var(--coffee);margin-top:2px">🏢 ${esc(o.business_name)}</div>` : ''}
+                    ${o.tin_number ? `<div style="font-size:0.8rem;color:var(--slate);margin-top:2px">🧾 TIN: ${esc(o.tin_number)}</div>` : ''}
+                    <div style="font-size:0.8rem;color:var(--slate);margin-top:2px">📞 ${esc(o.customer_phone || 'No phone')}</div>
+                    <div style="font-size:0.8rem;color:var(--slate);margin-top:2px">📍 ${esc(o.customer_address || 'No address')}</div>
                 </div>
                 <div style="background:var(--cream-light);border-radius:8px;padding:8px 10px;margin-bottom:${showActions ? '8px' : '0'}">
-                    <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--light-slate);margin-bottom:4px">Items (${o.items.reduce((s,it)=>s+it.qty,0)})</div>
+                    <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--light-slate);margin-bottom:4px">Items (${esc(o.items.reduce((s,it)=>s+it.qty,0))})</div>
                     ${o.items.map(it => {
                         const liveProduct = Store.getProducts().find(p => p.id === it.productId);
                         const img = it.image || liveProduct?.image || (liveProduct?.images && liveProduct.images[0]) || null;
                         const thumb = img
-                            ? `<img src="${img}" style="width:32px;height:32px;border-radius:6px;object-fit:cover;flex-shrink:0" onerror="this.outerHTML='<span style=\\'font-size:1.1rem\\'>${it.emoji || '📦'}</span>'">`
-                            : `<span style="font-size:1.1rem;width:32px;text-align:center;flex-shrink:0">${it.emoji || '📦'}</span>`;
+                            ? `<img src="${escUrl(img)}" style="width:32px;height:32px;border-radius:6px;object-fit:cover;flex-shrink:0" onerror="this.outerHTML='<span style=\\'font-size:1.1rem\\'>${escJs(esc(it.emoji || '📦'))}</span>'">`
+                            : `<span style="font-size:1.1rem;width:32px;text-align:center;flex-shrink:0">${esc(it.emoji || '📦')}</span>`;
                         return `
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;font-size:0.82rem">
                             <div style="display:flex;align-items:center;gap:8px;min-width:0">
                                 ${thumb}
-                                <span style="color:var(--coffee);overflow:hidden;text-overflow:ellipsis">${it.name}</span>
+                                <span style="color:var(--coffee);overflow:hidden;text-overflow:ellipsis">${esc(it.name)}</span>
                             </div>
-                            <span style="font-weight:700;color:var(--forest);white-space:nowrap">× ${it.qty}</span>
+                            <span style="font-weight:700;color:var(--forest);white-space:nowrap">× ${esc(it.qty)}</span>
                         </div>`;
                     }).join('')}
                 </div>
                 ${showActions ? `
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid var(--cream-dark)">
-                    <select class="form-input" style="padding:6px 8px;font-size:0.78rem;flex:1;min-width:120px" onchange="changeOrderStatus('${o.id}',this.value)">
+                    <select class="form-input" style="padding:6px 8px;font-size:0.78rem;flex:1;min-width:120px" onchange="changeOrderStatus('${escJs(o.id)}',this.value)">
                         ${['awaiting-payment','pending','confirmed','delivering','delivered','cancelled'].map(s =>
                             `<option value="${s}" ${o.status===s?'selected':''}>${s.charAt(0).toUpperCase()+s.slice(1).replace('-',' ')}</option>`
                         ).join('')}
                     </select>
                     ${o.status === 'confirmed' ? `
-                        <select class="form-input" style="padding:6px 8px;font-size:0.78rem;flex:1;min-width:120px" onchange="assignDriverToOrder('${o.id}',this.value)">
+                        <select class="form-input" style="padding:6px 8px;font-size:0.78rem;flex:1;min-width:120px" onchange="assignDriverToOrder('${escJs(o.id)}',this.value)">
                             <option value="">Assign driver...</option>
-                            ${drivers.map(d => `<option value="${d.id}" ${o.driver_id===d.id?'selected':''}>${d.name}</option>`).join('')}
+                            ${drivers.map(d => `<option value="${esc(d.id)}" ${o.driver_id===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}
                         </select>
                     ` : ''}
                     <div style="font-size:0.75rem;color:var(--slate)">${paymentLabel(o.payment_method)}</div>
-                    <button class="btn btn-outline btn-sm" style="padding:6px 10px;font-size:0.75rem" onclick="downloadInvoice('${o.id}')">📄 View Invoice</button>
+                    <button class="btn btn-outline btn-sm" style="padding:6px 10px;font-size:0.75rem" onclick="downloadInvoice('${escJs(o.id)}')">📄 View Invoice</button>
                 </div>
                 ` : ''}
             </div>
@@ -170,29 +170,29 @@ function orderCard(o, showActions = false) {
 // ── Helper: Product Card ──
 function adminProductCard(p) {
     const images = Array.isArray(p.images) ? p.images : (p.image ? [p.image] : []);
-    const img = images.length > 0 ? `<img src="${images[0]}" style="width:100%;height:100%;object-fit:cover">` : `<span style="font-size:1.8rem">${p.emoji}</span>`;
+    const img = images.length > 0 ? `<img src="${escUrl(images[0])}" style="width:100%;height:100%;object-fit:cover">` : `<span style="font-size:1.8rem">${esc(p.emoji)}</span>`;
     const stockColor = p.stock === 0 ? 'var(--red)' : p.stock <= 5 ? 'var(--orange)' : 'var(--forest)';
     const stockText = p.stock === 0 ? 'Out of stock' : p.stock != null ? p.stock + ' left' : 'In stock';
     const isAvailable = p.available !== false;
 
     return `
-       <div class="card" style="margin-bottom:8px;${isAvailable ? '' : 'opacity:0.6'}" data-barcode="${p.barcode || ''}">
+       <div class="card" style="margin-bottom:8px;${isAvailable ? '' : 'opacity:0.6'}" data-barcode="${esc(p.barcode || '')}">
             <div class="card-body" style="padding:10px;display:flex;align-items:center;gap:10px">
                 <div style="width:52px;height:52px;border-radius:var(--radius-sm);background:var(--cream);overflow:hidden;flex-shrink:0;display:flex;align-items:center;justify-content:center">
                     ${img}
                 </div>
                 <div style="flex:1;min-width:0">
-                    <div style="font-weight:600;font-size:0.88rem;color:var(--coffee);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}${isAvailable ? '' : ' <span style="color:var(--red);font-weight:700;font-size:0.68rem">· UNAVAILABLE</span>'}</div>
+                    <div style="font-weight:600;font-size:0.88rem;color:var(--coffee);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.name)}${isAvailable ? '' : ' <span style="color:var(--red);font-weight:700;font-size:0.68rem">· UNAVAILABLE</span>'}</div>
                     <div style="display:flex;gap:8px;align-items:center;margin-top:2px">
                         <span style="font-weight:800;color:var(--forest);font-size:0.88rem">${formatRWF(p.price)}</span>
-                        <span style="font-size:0.72rem;font-weight:600;color:${stockColor}">${stockText}</span>
+                        <span style="font-size:0.72rem;font-weight:600;color:${stockColor}">${esc(stockText)}</span>
                     </div>
-                    ${p.barcode ? `<div style="font-size:0.7rem;color:var(--light-slate);margin-top:1px">📊 ${p.barcode}</div>` : ''}
+                    ${p.barcode ? `<div style="font-size:0.7rem;color:var(--light-slate);margin-top:1px">📊 ${esc(p.barcode)}</div>` : ''}
                 </div>
                 <div style="display:flex;gap:4px;flex-shrink:0">
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="toggleProductAvailability('${p.id}',${isAvailable})" title="${isAvailable ? 'Mark unavailable' : 'Mark available'}">${isAvailable ? '🚫' : '✅'}</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="showEditProductForm('${p.id}')">✏️</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="deleteProduct('${p.id}')">🗑️</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="toggleProductAvailability('${escJs(p.id)}',${isAvailable})" title="${isAvailable ? 'Mark unavailable' : 'Mark available'}">${isAvailable ? '🚫' : '✅'}</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="showEditProductForm('${escJs(p.id)}')">✏️</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="deleteProduct('${escJs(p.id)}')">🗑️</button>
                 </div>
             </div>
         </div>
@@ -350,9 +350,9 @@ function renderAdminOrders() {
 
         <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;margin-bottom:12px;-webkit-overflow-scrolling:touch">
             ${filters.map(f => `
-                <button onclick="setOrderFilter('${f.id}')"
+                <button onclick="setOrderFilter('${escJs(f.id)}')"
                     style="white-space:nowrap;padding:6px 12px;border-radius:20px;font-size:0.8rem;font-weight:600;cursor:pointer;border:1px solid ${_orderFilter===f.id?'var(--forest)':'var(--cream-dark)'};background:${_orderFilter===f.id?'var(--forest)':'white'};color:${_orderFilter===f.id?'white':'var(--slate)'}">
-                    ${f.label} ${counts[f.id] > 0 ? `(${counts[f.id]})` : ''}
+                    ${esc(f.label)} ${counts[f.id] > 0 ? `(${counts[f.id]})` : ''}
                 </button>
             `).join('')}
         </div>
@@ -402,14 +402,14 @@ function showOrderDetail(orderId) {
         const liveProduct = products.find(p => p.id === it.productId);
         const img = it.image || liveProduct?.image || (liveProduct?.images && liveProduct.images[0]) || null;
         const thumb = img
-            ? `<img src="${img}" style="width:48px;height:48px;border-radius:8px;object-fit:cover;flex-shrink:0" onerror="this.outerHTML='<span style=\\'font-size:1.6rem\\'>${it.emoji || '📦'}</span>'">`
-            : `<span style="font-size:1.6rem;width:48px;text-align:center;flex-shrink:0">${it.emoji || '📦'}</span>`;
+            ? `<img src="${escUrl(img)}" style="width:48px;height:48px;border-radius:8px;object-fit:cover;flex-shrink:0" onerror="this.outerHTML='<span style=\\'font-size:1.6rem\\'>${escJs(esc(it.emoji || '📦'))}</span>'">`
+            : `<span style="font-size:1.6rem;width:48px;text-align:center;flex-shrink:0">${esc(it.emoji || '📦')}</span>`;
         return `
             <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--cream-dark)">
                 ${thumb}
                 <div style="flex:1;min-width:0">
-                    <div style="font-weight:600;font-size:0.88rem;color:var(--coffee)">${it.name}</div>
-                    <div style="font-size:0.78rem;color:var(--slate)">${formatRWF(it.price)} × ${it.qty}</div>
+                    <div style="font-weight:600;font-size:0.88rem;color:var(--coffee)">${esc(it.name)}</div>
+                    <div style="font-size:0.78rem;color:var(--slate)">${formatRWF(it.price)} × ${esc(it.qty)}</div>
                 </div>
                 <div style="font-weight:700;color:var(--forest);white-space:nowrap">${formatRWF(lineTotal)}</div>
             </div>`;
@@ -419,23 +419,23 @@ function showOrderDetail(orderId) {
     const content = `
         <div style="padding:4px">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
-                <span style="font-weight:700;font-family:var(--font-mono);font-size:1rem">${o.id}</span>
+                <span style="font-weight:700;font-family:var(--font-mono);font-size:1rem">${esc(o.id)}</span>
                 ${statusTag(o.status)}
             </div>
-            <div style="font-size:0.8rem;color:var(--slate);margin-bottom:16px">${store?.name || ''} · ${formatDateTime(o.created_at)}</div>
+            <div style="font-size:0.8rem;color:var(--slate);margin-bottom:16px">${esc(store?.name || '')} · ${formatDateTime(o.created_at)}</div>
 
             <div style="background:#F0F7F4;border-radius:10px;padding:12px;margin-bottom:16px">
                 <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--light-slate);margin-bottom:6px">Customer</div>
-                <div style="font-size:0.95rem;font-weight:600;color:var(--coffee)">👤 ${o.customer_name || 'Guest'}</div>
-                ${o.business_name ? `<div style="font-size:0.85rem;color:var(--coffee);margin-top:3px">🏢 ${o.business_name}</div>` : ''}
-                ${o.tin_number ? `<div style="font-size:0.85rem;color:var(--slate);margin-top:3px">🧾 TIN: ${o.tin_number}</div>` : ''}
-                <div style="font-size:0.85rem;color:var(--slate);margin-top:3px">📞 ${o.customer_phone || 'No phone'}</div>
-                <div style="font-size:0.85rem;color:var(--slate);margin-top:3px">📍 ${o.customer_address || 'No address'}</div>
-                ${o.customer_email ? `<div style="font-size:0.85rem;color:var(--slate);margin-top:3px">✉️ ${o.customer_email}</div>` : ''}
+                <div style="font-size:0.95rem;font-weight:600;color:var(--coffee)">👤 ${esc(o.customer_name || 'Guest')}</div>
+                ${o.business_name ? `<div style="font-size:0.85rem;color:var(--coffee);margin-top:3px">🏢 ${esc(o.business_name)}</div>` : ''}
+                ${o.tin_number ? `<div style="font-size:0.85rem;color:var(--slate);margin-top:3px">🧾 TIN: ${esc(o.tin_number)}</div>` : ''}
+                <div style="font-size:0.85rem;color:var(--slate);margin-top:3px">📞 ${esc(o.customer_phone || 'No phone')}</div>
+                <div style="font-size:0.85rem;color:var(--slate);margin-top:3px">📍 ${esc(o.customer_address || 'No address')}</div>
+                ${o.customer_email ? `<div style="font-size:0.85rem;color:var(--slate);margin-top:3px">✉️ ${esc(o.customer_email)}</div>` : ''}
             </div>
 
             <div style="background:var(--cream-light);border-radius:10px;padding:12px;margin-bottom:16px">
-                <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--light-slate);margin-bottom:6px">Items (${o.items.reduce((s,it)=>s+it.qty,0)})</div>
+                <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--light-slate);margin-bottom:6px">Items (${esc(o.items.reduce((s,it)=>s+it.qty,0))})</div>
                 ${itemsHtml}
                 <div style="display:flex;justify-content:space-between;padding:8px 0 0;font-size:0.85rem;color:var(--slate)">
                     <span>Subtotal</span><span>${formatRWF(subtotal)}</span>
@@ -456,10 +456,10 @@ function showOrderDetail(orderId) {
             ${o.payment_proof ? `
             <div style="margin-bottom:16px">
                 <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--light-slate);margin-bottom:6px">Payment Screenshot</div>
-                <img src="${o.payment_proof}" style="max-width:100%;border-radius:10px;border:1px solid var(--cream-dark);cursor:pointer" onclick="window.open(this.src,'_blank')">
+                <img src="${escUrl(o.payment_proof)}" style="max-width:100%;border-radius:10px;border:1px solid var(--cream-dark);cursor:pointer" onclick="window.open(this.src,'_blank')">
             </div>` : ''}
 
-            <button class="btn btn-primary btn-full" onclick="downloadInvoice('${o.id}')">📄 View Invoice</button>
+            <button class="btn btn-primary btn-full" onclick="downloadInvoice('${escJs(o.id)}')">📄 View Invoice</button>
         </div>
     `;
     document.getElementById('order-detail-content').innerHTML = content;
@@ -501,12 +501,12 @@ function renderAdminPayments() {
                     <div style="display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:6px;margin-bottom:8px">
                         <div>
                             <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px">
-                                <span style="font-weight:700;font-family:var(--font-mono);font-size:0.82rem">${o.id}</span>
+                                <span style="font-weight:700;font-family:var(--font-mono);font-size:0.82rem">${esc(o.id)}</span>
                                 ${statusTag(o.status)}
                             </div>
-                            <div style="font-weight:600;font-size:0.9rem">${o.customer_name}</div>
-                            <div style="font-size:0.78rem;color:var(--slate)">${o.customer_phone} · ${o.customer_email}</div>
-                            <div style="font-size:0.78rem;color:var(--slate)">📍 ${o.customer_address}</div>
+                            <div style="font-weight:600;font-size:0.9rem">${esc(o.customer_name)}</div>
+                            <div style="font-size:0.78rem;color:var(--slate)">${esc(o.customer_phone)} · ${esc(o.customer_email)}</div>
+                            <div style="font-size:0.78rem;color:var(--slate)">📍 ${esc(o.customer_address)}</div>
                         </div>
                         <div style="text-align:right">
                             <div style="font-weight:800;color:var(--forest);font-size:1.1rem">${formatRWF(o.total)}</div>
@@ -514,21 +514,21 @@ function renderAdminPayments() {
                         </div>
                     </div>
                     <div style="background:var(--cream-light);border-radius:8px;padding:8px 10px;margin-bottom:8px">
-                        <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--light-slate);margin-bottom:4px">Items (${o.items.reduce((s,it)=>s+it.qty,0)})</div>
+                        <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--light-slate);margin-bottom:4px">Items (${esc(o.items.reduce((s,it)=>s+it.qty,0))})</div>
                         ${o.items.map(it => `
                             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0;font-size:0.82rem">
-                                <span style="color:var(--coffee)">${it.emoji || '📦'} ${it.name}</span>
-                                <span style="font-weight:700;color:var(--forest);white-space:nowrap">× ${it.qty}</span>
+                                <span style="color:var(--coffee)">${esc(it.emoji || '📦')} ${esc(it.name)}</span>
+                                <span style="font-weight:700;color:var(--forest);white-space:nowrap">× ${esc(it.qty)}</span>
                             </div>
                         `).join('')}
                     </div>
                     <div style="margin-bottom:10px">
                         <div style="font-weight:600;font-size:0.78rem;margin-bottom:4px">Payment Screenshot:</div>
-                        <img src="${o.payment_proof}" style="max-width:100%;max-height:300px;border-radius:var(--radius-md);border:1px solid var(--cream-dark)" onclick="window.open(this.src,'_blank')">
+                        <img src="${escUrl(o.payment_proof)}" style="max-width:100%;max-height:300px;border-radius:var(--radius-md);border:1px solid var(--cream-dark)" onclick="window.open(this.src,'_blank')">
                     </div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap">
-                        <button class="btn btn-secondary btn-sm" style="flex:1" onclick="verifyPayment('${o.id}',true)">✓ Confirm</button>
-                        <button class="btn btn-danger btn-sm" style="flex:1" onclick="verifyPayment('${o.id}',false)">✕ Reject</button>
+                        <button class="btn btn-secondary btn-sm" style="flex:1" onclick="verifyPayment('${escJs(o.id)}',true)">✓ Confirm</button>
+                        <button class="btn btn-danger btn-sm" style="flex:1" onclick="verifyPayment('${escJs(o.id)}',false)">✕ Reject</button>
                     </div>
                 </div>
             </div>
@@ -573,7 +573,7 @@ async function verifyPayment(orderId, approved) {
 // ═══════════════════════════════════════════
 function renderAdminProducts() {
     const products = Store.getProducts();
-    const catOptions = Store.getCategories().filter(c => c.id !== 'all').map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    const catOptions = Store.getCategories().filter(c => c.id !== 'all').map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
 
     const content = `
         <div class="admin-header">
@@ -715,7 +715,7 @@ function previewNewProductImages(input) {
 }
 function renderNewProductImagePreviews() {
     const c = document.getElementById('new-prod-images-preview'); if (!c) return;
-    c.innerHTML = newProductImages.map((img, i) => `<div style="position:relative"><img src="${img}" style="width:64px;height:64px;border-radius:8px;object-fit:cover;border:1px solid var(--cream-dark)"><button onclick="removeNewProductImage(${i})" style="position:absolute;top:-4px;right:-4px;background:var(--red);color:white;border:none;border-radius:50%;width:18px;height:18px;cursor:pointer;font-size:0.65rem;display:flex;align-items:center;justify-content:center">✕</button></div>`).join('');
+    c.innerHTML = newProductImages.map((img, i) => `<div style="position:relative"><img src="${escUrl(img)}" style="width:64px;height:64px;border-radius:8px;object-fit:cover;border:1px solid var(--cream-dark)"><button onclick="removeNewProductImage(${i})" style="position:absolute;top:-4px;right:-4px;background:var(--red);color:white;border:none;border-radius:50%;width:18px;height:18px;cursor:pointer;font-size:0.65rem;display:flex;align-items:center;justify-content:center">✕</button></div>`).join('');
 }
 function removeNewProductImage(i) { newProductImages.splice(i, 1); renderNewProductImagePreviews(); }
 
@@ -772,7 +772,7 @@ function addEditProductImages(input) {
 }
 function renderEditProductImagePreviews() {
     const c = document.getElementById('edit-prod-images-preview'); if (!c) return;
-    c.innerHTML = editProductImages.map((img, i) => `<div style="position:relative"><img src="${img}" style="width:64px;height:64px;border-radius:8px;object-fit:cover;border:1px solid var(--cream-dark)"><button onclick="removeEditProductImage(${i})" style="position:absolute;top:-4px;right:-4px;background:var(--red);color:white;border:none;border-radius:50%;width:18px;height:18px;cursor:pointer;font-size:0.65rem;display:flex;align-items:center;justify-content:center">✕</button></div>`).join('');
+    c.innerHTML = editProductImages.map((img, i) => `<div style="position:relative"><img src="${escUrl(img)}" style="width:64px;height:64px;border-radius:8px;object-fit:cover;border:1px solid var(--cream-dark)"><button onclick="removeEditProductImage(${i})" style="position:absolute;top:-4px;right:-4px;background:var(--red);color:white;border:none;border-radius:50%;width:18px;height:18px;cursor:pointer;font-size:0.65rem;display:flex;align-items:center;justify-content:center">✕</button></div>`).join('');
 }
 function removeEditProductImage(i) { editProductImages.splice(i, 1); renderEditProductImagePreviews(); }
 
@@ -860,11 +860,11 @@ function renderAdminCategories() {
         <div id="category-drag-list">
         ${categories.map((c) => {
             const count = products.filter(p => p.category === c.id).length;
-            return `<div class="card cat-row" data-cat-id="${c.id}" style="margin-bottom:6px"><div class="card-body" style="padding:10px;display:flex;align-items:center;gap:10px">
+            return `<div class="card cat-row" data-cat-id="${esc(c.id)}" style="margin-bottom:6px"><div class="card-body" style="padding:10px;display:flex;align-items:center;gap:10px">
                 <span class="cat-drag-handle" style="cursor:grab;font-size:1.3rem;color:var(--light-slate);touch-action:none;padding:4px;user-select:none">⠿</span>
-                <span style="font-size:1.6rem">${c.emoji}</span>
-                <div style="flex:1"><div style="font-weight:600;font-size:0.88rem">${c.name}</div><div style="font-size:0.72rem;color:var(--slate)">${count} product${count!==1?'s':''}</div></div>
-                <button class="btn btn-ghost btn-sm" style="font-size:0.72rem;padding:4px 8px" onclick="deleteCategory('${c.id}')">🗑️</button>
+                <span style="font-size:1.6rem">${esc(c.emoji)}</span>
+                <div style="flex:1"><div style="font-weight:600;font-size:0.88rem">${esc(c.name)}</div><div style="font-size:0.72rem;color:var(--slate)">${count} product${count!==1?'s':''}</div></div>
+                <button class="btn btn-ghost btn-sm" style="font-size:0.72rem;padding:4px 8px" onclick="deleteCategory('${escJs(c.id)}')">🗑️</button>
             </div></div>`;
         }).join('')}
         </div>
@@ -1037,7 +1037,7 @@ function renderAdminFlyers() {
 
 function adminFlyerCard(f) {
     const images = Array.isArray(f.images) && f.images.length ? f.images : (f.image ? [f.image] : []);
-    const img = images.length ? `<img src="${images[0]}" style="width:100%;height:100%;object-fit:cover">` : `<span style="font-size:1.6rem">📢</span>`;
+    const img = images.length ? `<img src="${escUrl(images[0])}" style="width:100%;height:100%;object-fit:cover">` : `<span style="font-size:1.6rem">📢</span>`;
     return `
         <div class="card" style="margin-bottom:8px">
             <div class="card-body" style="padding:10px;display:flex;align-items:center;gap:10px">
@@ -1050,9 +1050,9 @@ function adminFlyerCard(f) {
                     <div style="font-size:0.72rem;font-weight:600;color:${f.active ? 'var(--forest)' : 'var(--light-slate)'};margin-top:2px">${f.active ? '● Active' : '○ Inactive'}${images.length > 1 ? ` · ${images.length} photos` : ''}</div>
                 </div>
                 <div style="display:flex;gap:4px;flex-shrink:0">
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="toggleFlyerActive('${f.id}', ${!f.active})">${f.active ? '🙈' : '👁️'}</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="showEditFlyerForm('${f.id}')">✏️</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="deleteFlyerConfirm('${f.id}')">🗑️</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="toggleFlyerActive('${escJs(f.id)}', ${!f.active})">${f.active ? '🙈' : '👁️'}</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="showEditFlyerForm('${escJs(f.id)}')">✏️</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="deleteFlyerConfirm('${escJs(f.id)}')">🗑️</button>
                 </div>
             </div>
         </div>
@@ -1060,7 +1060,7 @@ function adminFlyerCard(f) {
 }
 
 function _flyerImagePreviewChip(img, onRemove) {
-    return `<div style="position:relative"><img src="${img}" style="width:72px;height:72px;border-radius:8px;object-fit:cover;border:1px solid var(--cream-dark)"><button onclick="${onRemove}" style="position:absolute;top:-4px;right:-4px;background:var(--red);color:white;border:none;border-radius:50%;width:18px;height:18px;cursor:pointer;font-size:0.65rem;display:flex;align-items:center;justify-content:center">✕</button></div>`;
+    return `<div style="position:relative"><img src="${escUrl(img)}" style="width:72px;height:72px;border-radius:8px;object-fit:cover;border:1px solid var(--cream-dark)"><button onclick="${onRemove}" style="position:absolute;top:-4px;right:-4px;background:var(--red);color:white;border:none;border-radius:50%;width:18px;height:18px;cursor:pointer;font-size:0.65rem;display:flex;align-items:center;justify-content:center">✕</button></div>`;
 }
 
 function showAddFlyerForm() {
@@ -1190,15 +1190,15 @@ function adminHeroPhotoCard(p, i, total) {
     return `
         <div class="card" style="margin-bottom:8px">
             <div class="card-body" style="padding:10px;display:flex;align-items:center;gap:10px">
-                <img src="${p.image}" style="width:64px;height:64px;border-radius:var(--radius-sm);object-fit:cover;flex-shrink:0">
+                <img src="${escUrl(p.image)}" style="width:64px;height:64px;border-radius:var(--radius-sm);object-fit:cover;flex-shrink:0">
                 <div style="flex:1;min-width:0">
                     <div style="font-size:0.78rem;font-weight:600;color:${p.active ? 'var(--forest)' : 'var(--light-slate)'}">${p.active ? '● Active' : '○ Inactive'}</div>
                 </div>
                 <div style="display:flex;gap:4px;flex-shrink:0">
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" ${i === 0 ? 'disabled' : ''} onclick="moveHeroPhoto('${p.id}',-1)">⬆️</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" ${i === total - 1 ? 'disabled' : ''} onclick="moveHeroPhoto('${p.id}',1)">⬇️</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="toggleHeroPhotoActive('${p.id}', ${!p.active})">${p.active ? '🙈' : '👁️'}</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="deleteHeroPhotoConfirm('${p.id}')">🗑️</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" ${i === 0 ? 'disabled' : ''} onclick="moveHeroPhoto('${escJs(p.id)}',-1)">⬆️</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" ${i === total - 1 ? 'disabled' : ''} onclick="moveHeroPhoto('${escJs(p.id)}',1)">⬇️</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="toggleHeroPhotoActive('${escJs(p.id)}', ${!p.active})">${p.active ? '🙈' : '👁️'}</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="deleteHeroPhotoConfirm('${escJs(p.id)}')">🗑️</button>
                 </div>
             </div>
         </div>
@@ -1271,7 +1271,7 @@ function renderAdminSettings() {
                 </p>
                 <label style="font-size:0.8rem;font-weight:600;color:var(--slate)">Delivery fee (RWF)</label>
                 <div style="display:flex;gap:10px;align-items:center;margin-top:6px">
-                    <input type="number" id="setting-delivery-fee" class="form-input" value="${fee}" min="0" step="100" style="flex:1">
+                    <input type="number" id="setting-delivery-fee" class="form-input" value="${esc(fee)}" min="0" step="100" style="flex:1">
                     <button class="btn btn-primary" onclick="saveDeliveryFee()">Save</button>
                 </div>
                 <div style="margin-top:10px;font-size:0.82rem;color:var(--slate)">
@@ -1344,12 +1344,12 @@ function renderAdminCustomers() {
         ${customers.map(c => {
             const custOrders = orders.filter(o => o.customer_id === c.id);
             const spent = custOrders.reduce((s, o) => s + o.total, 0);
-            return `<div class="card" style="margin-bottom:6px;cursor:pointer" onclick="navigate('admin-customer-detail',{id:'${c.id}'})">
+            return `<div class="card" style="margin-bottom:6px;cursor:pointer" onclick="navigate('admin-customer-detail',{id:'${escJs(c.id)}'})">
                 <div class="card-body" style="padding:10px;display:flex;align-items:center;gap:10px">
-                    <div class="nav-avatar" style="width:38px;height:38px;font-size:0.9rem;flex-shrink:0">${c.name.charAt(0)}</div>
+                    <div class="nav-avatar" style="width:38px;height:38px;font-size:0.9rem;flex-shrink:0">${esc(c.name.charAt(0))}</div>
                     <div style="flex:1;min-width:0">
-                        <div style="font-weight:600;font-size:0.88rem;color:var(--coffee)">${c.name}</div>
-                        <div style="font-size:0.75rem;color:var(--slate)">${c.email} · ${c.phone}</div>
+                        <div style="font-weight:600;font-size:0.88rem;color:var(--coffee)">${esc(c.name)}</div>
+                        <div style="font-size:0.75rem;color:var(--slate)">${esc(c.email)} · ${esc(c.phone)}</div>
                     </div>
                     <div style="text-align:right;flex-shrink:0">
                         <div style="font-weight:700;color:var(--forest);font-size:0.85rem">${formatRWF(spent)}</div>
@@ -1378,17 +1378,17 @@ function renderAdminCustomerDetail(customerId) {
     const content = `
         <button class="btn btn-ghost btn-sm" onclick="navigate('admin-customers')" style="margin-bottom:var(--gap-sm)">← Back</button>
         <div style="display:flex;align-items:center;gap:var(--gap-sm);margin-bottom:var(--gap-md)">
-            <div class="nav-avatar" style="width:48px;height:48px;font-size:1.2rem">${customer.name.charAt(0)}</div>
+            <div class="nav-avatar" style="width:48px;height:48px;font-size:1.2rem">${esc(customer.name.charAt(0))}</div>
             <div>
-                <h2 style="margin:0;font-size:1.2rem">${customer.name}</h2>
-                <div style="font-size:0.82rem;color:var(--slate)">${customer.email} · ${customer.phone}</div>
+                <h2 style="margin:0;font-size:1.2rem">${esc(customer.name)}</h2>
+                <div style="font-size:0.82rem;color:var(--slate)">${esc(customer.email)} · ${esc(customer.phone)}</div>
             </div>
         </div>
         <div class="stats-grid" style="margin-bottom:var(--gap-md)">
             <div class="stat-card saffron"><div class="stat-label">Orders</div><div class="stat-value">${orders.length}</div></div>
             <div class="stat-card green"><div class="stat-label">Spent</div><div class="stat-value" style="font-size:1.2rem">${formatRWF(totalSpent)}</div></div>
         </div>
-        <div style="font-size:0.82rem;color:var(--slate);margin-bottom:var(--gap-md)">📍 ${customer.address || 'No address'} · Since ${formatDate(customer.created_at)}</div>
+        <div style="font-size:0.82rem;color:var(--slate);margin-bottom:var(--gap-md)">📍 ${esc(customer.address || 'No address')} · Since ${formatDate(customer.created_at)}</div>
         <h3 style="font-size:0.95rem;margin-bottom:var(--gap-sm)">Order History</h3>
         ${orders.map(o => orderCard(o)).join('')}
         ${orders.length === 0 ? '<div class="empty-state"><p>No orders yet</p></div>' : ''}
@@ -1429,8 +1429,8 @@ function renderAdminDrivers() {
             const delivered = assigned.filter(o => o.status === 'delivered').length;
             const active = assigned.filter(o => o.status === 'delivering').length;
             return `<div class="card" style="margin-bottom:8px"><div class="card-body" style="padding:12px;display:flex;align-items:center;gap:10px">
-                <div class="nav-avatar" style="width:42px;height:42px;font-size:1rem;background:linear-gradient(135deg,var(--forest),var(--forest-light));flex-shrink:0">${d.name.charAt(0)}</div>
-                <div style="flex:1"><div style="font-weight:600;font-size:0.9rem">${d.name}</div><div style="font-size:0.75rem;color:var(--slate)">${d.email} · ${d.phone}</div></div>
+                <div class="nav-avatar" style="width:42px;height:42px;font-size:1rem;background:linear-gradient(135deg,var(--forest),var(--forest-light));flex-shrink:0">${esc(d.name.charAt(0))}</div>
+                <div style="flex:1"><div style="font-weight:600;font-size:0.9rem">${esc(d.name)}</div><div style="font-size:0.75rem;color:var(--slate)">${esc(d.email)} · ${esc(d.phone)}</div></div>
                 <div style="display:flex;gap:12px;text-align:center;flex-shrink:0">
                     <div><div style="font-weight:700;font-size:1.1rem;color:var(--saffron)">${active}</div><div style="font-size:0.6rem;color:var(--slate)">Active</div></div>
                     <div><div style="font-weight:700;font-size:1.1rem;color:var(--forest)">${delivered}</div><div style="font-size:0.6rem;color:var(--slate)">Done</div></div>
@@ -1506,7 +1506,7 @@ function renderAdminAnalytics() {
         <div class="stats-grid" style="margin-bottom:var(--gap-md)">
             ${Object.values(storeSales).map((s, i) => `
                 <div class="stat-card ${['saffron','green','terra','blue'][i % 4]}">
-                    <div class="stat-label">${s.emoji} ${s.name.replace('Patel ','')}</div>
+                    <div class="stat-label">${esc(s.emoji)} ${esc(s.name.replace('Patel ',''))}</div>
                     <div class="stat-value" style="font-size:1.3rem">${formatRWF(s.revenue)}</div>
                     <div class="stat-sub">${s.orders} orders</div>
                 </div>
@@ -1557,10 +1557,10 @@ function renderAdminAnalytics() {
                 ${topProducts.map((p, i) => `
                     <div style="display:flex;align-items:center;gap:8px;padding:7px 0;${i < topProducts.length - 1 ? 'border-bottom:1px solid var(--cream-dark)' : ''}">
                         <span style="font-weight:800;font-size:0.85rem;color:var(--saffron);width:18px;text-align:center">${i+1}</span>
-                        <span style="font-size:1.1rem">${p.emoji}</span>
+                        <span style="font-size:1.1rem">${esc(p.emoji)}</span>
                         <div style="flex:1;min-width:0">
-                            <div style="font-size:0.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.name}</div>
-                            <div style="font-size:0.7rem;color:var(--slate)">${p.qty} sold</div>
+                            <div style="font-size:0.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.name)}</div>
+                            <div style="font-size:0.7rem;color:var(--slate)">${esc(p.qty)} sold</div>
                         </div>
                         <span style="font-weight:700;color:var(--forest);font-size:0.82rem">${formatRWF(p.revenue)}</span>
                     </div>
@@ -1647,17 +1647,17 @@ function searchByBarcode(barcode) {
                 <div style="font-weight:700;color:var(--forest);margin-bottom:8px;font-size:0.9rem">✅ Product Found!</div>
                 <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
                     <div style="width:52px;height:52px;border-radius:var(--radius-sm);background:var(--cream);overflow:hidden;flex-shrink:0;display:flex;align-items:center;justify-content:center">
-                        ${img ? `<img src="${img}" style="width:100%;height:100%;object-fit:cover">` : `<span style="font-size:1.8rem">${product.emoji}</span>`}
+                        ${img ? `<img src="${escUrl(img)}" style="width:100%;height:100%;object-fit:cover">` : `<span style="font-size:1.8rem">${esc(product.emoji)}</span>`}
                     </div>
                     <div>
-                        <div style="font-weight:700;font-size:0.95rem">${product.name}</div>
+                        <div style="font-weight:700;font-size:0.95rem">${esc(product.name)}</div>
                         <div style="color:var(--forest);font-weight:800;font-size:1rem">${formatRWF(product.price)}</div>
-                        <div style="font-size:0.78rem;color:var(--slate)">Stock: ${product.stock != null ? product.stock : 'N/A'} · Barcode: ${barcode}</div>
+                        <div style="font-size:0.78rem;color:var(--slate)">Stock: ${esc(product.stock != null ? product.stock : 'N/A')} · Barcode: ${esc(barcode)}</div>
                     </div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
-                    <button class="btn btn-primary btn-sm" onclick="closeBarcodeScanner();showEditProductForm('${product.id}')">✏️ Edit Product</button>
-                    <button class="btn btn-outline btn-sm" onclick="quickUpdateStock('${product.id}')">📦 Update Stock</button>
+                    <button class="btn btn-primary btn-sm" onclick="closeBarcodeScanner();showEditProductForm('${escJs(product.id)}')">✏️ Edit Product</button>
+                    <button class="btn btn-outline btn-sm" onclick="quickUpdateStock('${escJs(product.id)}')">📦 Update Stock</button>
                 </div>
             </div>
         `;
@@ -1666,19 +1666,19 @@ function searchByBarcode(barcode) {
         const allProducts = Store.getProducts();
         resultDiv.innerHTML = `
             <div style="background:var(--orange-light);border:2px solid var(--orange);border-radius:var(--radius-md);padding:14px">
-                <div style="font-weight:700;color:var(--orange);margin-bottom:8px;font-size:0.9rem">⚠️ No product with barcode "${barcode}"</div>
+                <div style="font-weight:700;color:var(--orange);margin-bottom:8px;font-size:0.9rem">⚠️ No product with barcode "${esc(barcode)}"</div>
                 <p style="font-size:0.82rem;color:var(--slate);margin-bottom:10px">Link this barcode to an existing product, or create a new one.</p>
 
                 <div style="margin-bottom:10px">
                     <label style="font-weight:600;font-size:0.82rem;display:block;margin-bottom:4px">Link to existing product:</label>
                     <select class="form-input" id="barcode-link-product" style="font-size:0.85rem">
                         <option value="">— Select a product —</option>
-                        ${allProducts.map(p => `<option value="${p.id}">${p.emoji} ${p.name} (${formatRWF(p.price)})${p.barcode ? ' [has barcode]' : ''}</option>`).join('')}
+                        ${allProducts.map(p => `<option value="${esc(p.id)}">${esc(p.emoji)} ${esc(p.name)} (${formatRWF(p.price)})${p.barcode ? ' [has barcode]' : ''}</option>`).join('')}
                     </select>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
-                    <button class="btn btn-secondary btn-sm" onclick="linkBarcodeToProduct('${barcode}')">🔗 Link Barcode</button>
-                    <button class="btn btn-primary btn-sm" onclick="closeBarcodeScanner();showAddProductFormWithBarcode('${barcode}')">+ Create New Product</button>
+                    <button class="btn btn-secondary btn-sm" onclick="linkBarcodeToProduct('${escJs(barcode)}')">🔗 Link Barcode</button>
+                    <button class="btn btn-primary btn-sm" onclick="closeBarcodeScanner();showAddProductFormWithBarcode('${escJs(barcode)}')">+ Create New Product</button>
                 </div>
             </div>
         `;

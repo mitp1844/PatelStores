@@ -4,6 +4,145 @@ function esc(s) {
     ));
 }
 
+/**
+ * Escape a value placed inside a quoted JS string in an inline handler,
+ * e.g. onclick="fn('${escJs(id)}')". esc() is not enough there: the browser
+ * decodes HTML entities before running the code.
+ */
+function escJs(s) {
+    return String(s ?? '').replace(/[^\w .:\/@+-]/g, ch =>
+        ch.split('').map(u => '\\u' + u.charCodeAt(0).toString(16).padStart(4, '0')).join('')
+    );
+}
+
+/** Escape an image URL for src="", dropping schemes that can run code (javascript: etc). */
+function escUrl(url) {
+    const s = String(url ?? '').trim();
+    const safe = /^(https?:|blob:|data:image\/)/i.test(s) || !/^[^\/?#]*:/.test(s);
+    return safe ? esc(s) : '';
+}
+
+// ═══════════════════════════════════════════
+// SHOP UI HELPERS (customer, login and driver pages)
+// ═══════════════════════════════════════════
+const ICONS = {
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
+    cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h3l2.5 12.2a1 1 0 0 0 1 .8h8.9a1 1 0 0 0 1-.8L20.5 7H6"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/>',
+    pin: '<path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+    truck: '<path d="M2 5h12v11H2zM14 9h4l4 4v3h-8z"/><circle cx="6.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/>',
+    phone: '<path d="M5 3h4l2 5-2.5 1.7a12 12 0 0 0 5.8 5.8L16 13l5 2v4a2 2 0 0 1-2.2 2A17 17 0 0 1 3 5.2 2 2 0 0 1 5 3z"/>',
+    mobile: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+    cash: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.7"/><path d="M6 9.5v5M18 9.5v5"/>',
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    left: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    right: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    upload: '<path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/>',
+    copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+    box: '<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>'
+};
+function icon(name, size = 20) {
+    return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+
+/**
+ * Short, tidy category names for the shop. Stored names are not changed, so
+ * admin is unaffected. Names not listed here are shown as typed, with
+ * ALL-CAPS ones converted to normal capitals.
+ */
+const CATEGORY_LABELS = {
+    'TEA,COFFEE,DRINKING CHOCOLATE,COCOA POWDER,CREAMS': 'Tea & Coffee',
+    'INDIAN BEANS AND PULSE,PROTIN BEANS': 'Indian Beans & Pulses',
+    'CLEANING & TOILETRY ITEMS': 'Cleaning & Toiletries',
+    "WINE 'S & CHAMPAGNES": 'Wine & Champagne',
+    'POOJA,PRAYER ,SPIRITUAL,FASTIVAL ,DECORATION ITEMS': 'Pooja & Festival',
+    'RANGOLI & HOLI FASTIVALS COLOURS': 'Rangoli & Holi Colours',
+    'BEER,RUM,WHISKEY,VODKA,GIN & ALCOHOLIC FLAVOUR BEVERAGES': 'Beer & Spirits',
+    'INDIAN DRY FRUITS, NUTS AND SEEDS': 'Dry Fruits & Nuts',
+    'INDIAN FLOUR, ATTA (WHOLE WHEAT, BAKING,CAKE FLOUR,MAIZE,CASAVA, ETC....)': 'Flour & Atta',
+    'INDIAN LENTILS AND RICE': 'Lentils & Rice',
+    'SWEETS, CHOCOLATE & CANDY': 'Sweets & Chocolate',
+    'SAUCE,SEASONING,KETCHUP,MAYONISE,VINEGAR,FLAVORED WATER,JAM,CHILLI SAUCE': 'Sauces & Jams',
+    'OIL,COOKING OIL,SUNFLOWER,OLIVE,AVOCODO,PUMPKIN,PALMOLIVE ,COCONUT ETC....': 'Cooking Oil'
+};
+function categoryLabel(cat) {
+    if (!cat) return '';
+    const raw = String(cat.name ?? '').replace(/\s+/g, ' ').trim();
+    const mapped = CATEGORY_LABELS[raw.toUpperCase()];
+    if (mapped) return mapped;
+    return raw === raw.toUpperCase() ? raw.toLowerCase().replace(/(^|[\s&,(])([a-z])/g, (m, a, b) => a + b.toUpperCase()) : raw;
+}
+
+/**
+ * Ask Supabase for a resized copy of an uploaded photo. Used for the home page
+ * photos and category tiles only. Other URLs are returned unchanged.
+ */
+function resizedImage(url, width) {
+    const s = String(url ?? '');
+    const marker = '/storage/v1/object/public/';
+    if (!s.includes(marker)) return s;
+    return s.replace(marker, '/storage/v1/render/image/public/') + `${s.includes('?') ? '&' : '?'}width=${width}&quality=70&resize=contain`;
+}
+
+/** If a resized photo fails to load, fall back once to the original. */
+function imageFallback(img) {
+    const original = img.dataset.original;
+    if (original && img.src !== original) { delete img.dataset.original; img.src = original; }
+}
+
+/** Header for customers, guests and drivers. Rebuilt only when the signed-in user changes, so typing in search is never interrupted. */
+function renderShopHeader(user, isDriver) {
+    const nav = document.getElementById('main-nav');
+    const isCustomer = user && user.role === 'customer';
+    const key = `${user ? user.role + ':' + user.id : 'guest'}`;
+    if (nav.dataset.key === key && nav.firstElementChild) return;
+    nav.dataset.key = key;
+
+    const brand = (route) => `
+        <a class="sh-brand" href="#" onclick="navigate('${route}');return false" aria-label="Patel Stores home">
+            <span class="logo-mark">P</span><span class="sh-name">Patel Stores</span>
+        </a>`;
+
+    if (isDriver) {
+        nav.innerHTML = `<div class="sh-bar sh-bar-driver">${brand('driver')}
+            <div class="sh-actions"><span class="sh-who">${esc(user.name)}</span>
+            <button class="sh-btn" onclick="doLogout()">Sign out</button></div></div>`;
+        return;
+    }
+    const first = isCustomer ? String(user.name || '').split(' ')[0] : '';
+    const cats = _activeCategories();
+    nav.innerHTML = `
+        <div class="sh-bar">
+            ${brand('home')}
+            <div class="sh-place">${icon('pin')}<span><small>Delivering in</small><b>Kigali</b></span></div>
+            <form class="sh-search" role="search" onsubmit="filterHomeProducts();document.getElementById('home-search').blur();return false">
+                <select id="search-cat" aria-label="Search in" onchange="filterHomeProducts()">
+                    <option value="">All</option>
+                    ${cats.map(c => `<option value="${esc(c.id)}">${esc(categoryLabel(c))}</option>`).join('')}
+                </select>
+                <input type="search" id="home-search" placeholder="Search Patel Stores" aria-label="Search products"
+                    autocomplete="off" enterkeyhint="search" oninput="filterHomeProducts()">
+                <button class="sh-go" aria-label="Search">${icon('search', 22)}</button>
+            </form>
+            <div class="sh-actions">
+                ${isCustomer ? `
+                    <button class="sh-btn" onclick="navigate('my-orders')">${icon('box')}<span><small>Hello, ${esc(first)}</small><b>My orders</b></span></button>
+                    <button class="sh-btn sh-out" onclick="doLogout()">Sign out</button>
+                ` : `<button class="sh-btn" onclick="navigate('login')">${icon('user')}<span><small>Hello</small><b>Sign in</b></span></button>`}
+                <button class="sh-btn sh-cart nav-cart" onclick="navigate('cart')" aria-label="Cart">${icon('cart', 28)}<span><b>Cart</b></span></button>
+            </div>
+        </div>
+        <div class="sh-sub"><div>
+            <a href="#" onclick="homeBrowseAll();return false"><b>All products</b></a>
+            ${cats.slice(0, 12).map(c => `<a href="#" onclick="homeBrowseCategory('${escJs(c.id)}');return false">${esc(categoryLabel(c))}</a>`).join('')}
+        </div></div>`;
+}
+
 function updateCartBadges() {
     const count = Store.getTotalCartCount();
 
@@ -15,21 +154,6 @@ function updateCartBadges() {
                 badge = document.createElement('span');
                 badge.className = 'badge';
                 navCart.appendChild(badge);
-            }
-            badge.textContent = count;
-        } else if (badge) {
-            badge.remove();
-        }
-    }
-
-    const heroCart = document.querySelector('.mk-hero-cart');
-    if (heroCart) {
-        let badge = heroCart.querySelector('.mk-cart-badge');
-        if (count > 0) {
-            if (!badge) {
-                badge = document.createElement('span');
-                badge.className = 'mk-cart-badge';
-                heroCart.appendChild(badge);
             }
             badge.textContent = count;
         } else if (badge) {
@@ -49,7 +173,8 @@ function renderFloatingCart() {
 
     const user = Store.getCurrentUser();
     const isStaff = user && (user.role === 'admin' || user.role === 'driver');
-    const showOnRoutes = ['home', 'store', 'product'];
+    // Not on the product page: on phones it would cover that page's own Add to cart button
+    const showOnRoutes = ['home', 'store'];
     const storeId = MAIN_STORE_ID;
     const shouldShow = !isStaff && showOnRoutes.includes(currentRoute) && storeId;
 
@@ -73,110 +198,38 @@ function renderFloatingCart() {
     });
 
     if (!bar) {
-        bar = document.createElement('div');
+        bar = document.createElement('button');
         bar.id = 'mk-float-cart';
-        bar.className = 'mk-float-cart';
+        bar.className = 'fc';
         bar.onclick = () => navigate('cart');
         document.body.appendChild(bar);
     }
     bar.innerHTML = `
-        <div class="mk-float-cart-info">
-            <span class="mk-float-cart-count">${count} item${count !== 1 ? 's' : ''} in cart</span>
-            <span class="mk-float-cart-total">${formatRWF(total)}</span>
-        </div>
-        <button class="mk-float-cart-btn" onclick="event.stopPropagation();navigate('cart')">
-            View Cart
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-        </button>
+        <span class="fc-count">${count}</span>
+        <span class="fc-label">View cart</span>
+        <span class="fc-total">${formatRWF(total)}</span>
     `;
 }
 
 function updateNav() {
     const user = Store.getCurrentUser();
-    const isAdmin = user && user.role === 'admin';
-    const isDriver = user && user.role === 'driver';
-    const isCustomer = user && user.role === 'customer';
-
+    const isAdmin = !!user && user.role === 'admin';
+    const isDriver = !!user && user.role === 'driver';
     const mainNav = document.getElementById('main-nav');
-
-    // Admin pages carry their own sidebar (brand, nav, user, sign-out),
-    // so hide the global top nav and footer entirely on admin routes.
-    if (isAdmin) {
-        mainNav.style.display = 'none';
-        const footer = document.getElementById('main-footer');
-        if (footer) footer.style.display = 'none';
-        return;
-    }
-
-    // On the customer/guest HOME page, hide the top nav entirely —
-    // the immersive hero carries the brand, store picker, cart and sign-in.
-    if (!isAdmin && !isDriver && currentRoute === 'home') {
-        mainNav.style.display = 'none';
-        const footer = document.getElementById('main-footer');
-        if (footer) footer.style.display = '';
-        return;
-    }
-    mainNav.style.display = '';
-
-    let links = '';
-    let rightSection = '';
-
-    if (isAdmin) {
-        links = `
-            <a href="#" onclick="navigate('admin');return false" class="${currentRoute==='admin'?'active':''}">Dashboard</a>
-            <a href="#" onclick="navigate('admin-orders');return false" class="${currentRoute==='admin-orders'?'active':''}">Orders</a>
-            <a href="#" onclick="navigate('admin-payments');return false" class="${currentRoute==='admin-payments'?'active':''}">Payments</a>
-            <a href="#" onclick="navigate('admin-products');return false" class="${currentRoute==='admin-products'||currentRoute==='admin-categories'?'active':''}">Products</a>
-            <a href="#" onclick="navigate('admin-customers');return false" class="${currentRoute==='admin-customers'?'active':''}">Customers</a>
-            <a href="#" onclick="navigate('admin-drivers');return false" class="${currentRoute==='admin-drivers'?'active':''}">Drivers</a>
-            <a href="#" onclick="navigate('admin-analytics');return false" class="${currentRoute==='admin-analytics'?'active':''}">Analytics</a>
-        `;
-        rightSection = `
-            <div class="nav-avatar" title="${user.name}">A</div>
-            <button class="btn btn-ghost btn-sm" onclick="doLogout()">Sign Out</button>
-        `;
-    } else if (isDriver) {
-        links = `<a href="#" onclick="navigate('driver');return false" class="active">My Deliveries</a>`;
-        rightSection = `
-            <div class="nav-avatar" title="${user.name}">D</div>
-            <button class="btn btn-ghost btn-sm" onclick="doLogout()">Sign Out</button>
-        `;
-    } else {
-        links = `
-            <a href="#" onclick="navigate('home');return false" class="${currentRoute==='home'?'active':''}">Home</a>
-        `;
-        const cartCount = Store.getTotalCartCount();
-        if (isCustomer) {
-            rightSection = `
-                <a href="#" onclick="navigate('my-orders');return false" class="btn btn-ghost btn-sm">My Orders</a>
-                <button class="nav-cart" onclick="navigate('cart')">🛒 Cart ${cartCount > 0 ? `<span class="badge">${cartCount}</span>` : ''}</button>
-                <div class="nav-avatar" title="${user.name}">${user.name.charAt(0)}</div>
-                <button class="btn btn-ghost btn-sm" onclick="doLogout()">Sign Out</button>
-            `;
-        } else {
-            rightSection = `
-                <button class="nav-cart" onclick="navigate('cart')">🛒 Cart ${cartCount > 0 ? `<span class="badge">${cartCount}</span>` : ''}</button>
-                <a href="#" onclick="navigate('login');return false" class="btn btn-outline btn-sm">Sign In</a>
-            `;
-        }
-    }
-
-    document.getElementById('main-nav').innerHTML = `
-        <div class="nav-inner">
-            <a class="nav-brand" href="#" onclick="navigate(${isAdmin ? "'admin'" : isDriver ? "'driver'" : "'home'"});return false">
-                <div class="logo-mark">P</div>
-                <span class="nav-brand-text">Patel Stores</span>
-            </a>
-            <button class="nav-hamburger" onclick="document.querySelector('.nav-links').classList.toggle('open')">
-                <span></span><span></span><span></span>
-            </button>
-            <div class="nav-links">${links}</div>
-            <div class="nav-user">${rightSection}</div>
-        </div>
-    `;
-
     const footer = document.getElementById('main-footer');
+
+    // shop.css only applies under body.shop, so admin keeps its own look.
+    document.body.classList.toggle('shop', !isAdmin);
+
+    // Admin pages carry their own sidebar (brand, nav, user, sign-out).
+    mainNav.style.display = isAdmin ? 'none' : '';
     footer.style.display = (isAdmin || isDriver) ? 'none' : '';
+    if (isAdmin) return;
+
+    renderShopHeader(user, isDriver);
+    const search = document.getElementById('home-search');
+    if (search && currentRoute !== 'home') { search.value = ''; search.blur(); document.getElementById('search-cat').value = ''; }
+    updateCartBadges();
 }
 
 async function doLogout() {
@@ -406,20 +459,20 @@ function showEmailPreview(type, data) {
     let content = '';
     if (type === 'order-confirmation') {
         const itemsHtml = data.items.map(it =>
-            `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee"><span>${it.emoji} ${it.name} x${it.qty}</span><span>${formatRWF(it.price * it.qty)}</span></div>`
+            `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #eee"><span>${esc(it.emoji)} ${esc(it.name)} x${esc(it.qty)}</span><span>${formatRWF(it.price * it.qty)}</span></div>`
         ).join('');
         content = `
             <div class="email-header">
-                <div><b>From:</b> ${store.email}</div>
-                <div><b>To:</b> ${data.customerEmail}</div>
-                <div><b>Subject:</b> Order Confirmation - ${data.orderId || data.id}</div>
+                <div><b>From:</b> ${esc(store.email)}</div>
+                <div><b>To:</b> ${esc(data.customerEmail)}</div>
+                <div><b>Subject:</b> Order Confirmation - ${esc(data.orderId || data.id)}</div>
             </div>
             <h3>Order Confirmed! 🎉</h3>
-            <p style="color:#64748B;margin-bottom:16px">Hi ${data.customerName}, your order has been received.</p>
+            <p style="color:#64748B;margin-bottom:16px">Hi ${esc(data.customerName)}, your order has been received.</p>
             <div style="background:white;padding:16px;border-radius:8px;margin-bottom:16px">
-                <div style="font-weight:600;margin-bottom:8px">Order #${data.orderId || data.id}</div>
-                <div style="font-size:0.85rem;color:#64748B">Store: ${store.name}</div>
-                <div style="font-size:0.85rem;color:#64748B">Delivery: ${data.customerAddress}</div>
+                <div style="font-weight:600;margin-bottom:8px">Order #${esc(data.orderId || data.id)}</div>
+                <div style="font-size:0.85rem;color:#64748B">Store: ${esc(store.name)}</div>
+                <div style="font-size:0.85rem;color:#64748B">Delivery: ${esc(data.customerAddress)}</div>
             </div>
             <div style="background:white;padding:16px;border-radius:8px;margin-bottom:16px">
                 ${itemsHtml}
@@ -427,31 +480,31 @@ function showEmailPreview(type, data) {
                     <span>Total</span><span>${formatRWF(data.total)}</span>
                 </div>
             </div>
-            <p style="font-size:0.85rem;color:#64748B;text-align:center">Questions? Contact us at ${store.phone}</p>
+            <p style="font-size:0.85rem;color:#64748B;text-align:center">Questions? Contact us at ${esc(store.phone)}</p>
         `;
     } else if (type === 'status-update') {
         content = `
             <div class="email-header">
-                <div><b>From:</b> ${store.email}</div>
-                <div><b>To:</b> ${data.customerEmail}</div>
-                <div><b>Subject:</b> Order Update - ${data.orderId || data.id}</div>
+                <div><b>From:</b> ${esc(store.email)}</div>
+                <div><b>To:</b> ${esc(data.customerEmail)}</div>
+                <div><b>Subject:</b> Order Update - ${esc(data.orderId || data.id)}</div>
             </div>
             <h3>Order Status Update</h3>
-            <p>Hi ${data.customerName},</p>
-            <p>Your order <b>#${data.orderId || data.id}</b> is now: <span style="background:#DCFCE7;color:#16A34A;padding:4px 12px;border-radius:20px;font-weight:600">${data.status}</span></p>
+            <p>Hi ${esc(data.customerName)},</p>
+            <p>Your order <b>#${esc(data.orderId || data.id)}</b> is now: <span style="background:#DCFCE7;color:#16A34A;padding:4px 12px;border-radius:20px;font-weight:600">${esc(data.status)}</span></p>
         `;
     } else if (type === 'delivery-confirmation') {
         content = `
             <div class="email-header">
-                <div><b>From:</b> ${store.email}</div>
-                <div><b>To:</b> ${data.customerEmail}</div>
-                <div><b>Subject:</b> Delivery Completed - ${data.orderId || data.id}</div>
+                <div><b>From:</b> ${esc(store.email)}</div>
+                <div><b>To:</b> ${esc(data.customerEmail)}</div>
+                <div><b>Subject:</b> Delivery Completed - ${esc(data.orderId || data.id)}</div>
             </div>
             <h3>Your order has been delivered! ✅</h3>
-            <p>Hi ${data.customerName},</p>
-            <p>Your order <b>#${data.orderId || data.id}</b> has been delivered to:</p>
-            <p style="background:white;padding:12px;border-radius:8px;font-weight:500">📍 ${data.customerAddress}</p>
-            <p style="margin-top:12px;color:#64748B">Thank you for choosing ${store.name}!</p>
+            <p>Hi ${esc(data.customerName)},</p>
+            <p>Your order <b>#${esc(data.orderId || data.id)}</b> has been delivered to:</p>
+            <p style="background:white;padding:12px;border-radius:8px;font-weight:500">📍 ${esc(data.customerAddress)}</p>
+            <p style="margin-top:12px;color:#64748B">Thank you for choosing ${esc(store.name)}!</p>
         `;
     }
     document.getElementById('email-preview-content').innerHTML = content;
@@ -467,12 +520,12 @@ function statusTag(status) {
         'delivered': 'Delivered',
         'cancelled': 'Cancelled'
     };
-    return `<span class="tag tag-${status}">${labels[status] || status}</span>`;
+    return `<span class="tag tag-${esc(status)}">${esc(labels[status] || status)}</span>`;
 }
 
 function paymentLabel(method) {
     const labels = { mtn: '📱 MTN MoMo', cod: '💵 Cash on Delivery' };
-    return labels[method] || method;
+    return esc(labels[method] || method);
 }
 
 // ═══════════════════════════════════════════
@@ -707,10 +760,10 @@ async function viewInvoice(orderId) {
     const content = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px">
             <div>
-                <div style="font-weight:700;font-size:1rem;color:var(--coffee)">Invoice ${order.id}</div>
-                <div style="font-size:0.8rem;color:var(--slate)">${order.customer_name || 'Guest'} · ${formatRWF(order.total)}</div>
+                <div style="font-weight:700;font-size:1rem;color:var(--coffee)">Invoice ${esc(order.id)}</div>
+                <div style="font-size:0.8rem;color:var(--slate)">${esc(order.customer_name || 'Guest')} · ${formatRWF(order.total)}</div>
             </div>
-            <button class="btn btn-primary" onclick="_saveInvoicePdf('${pdfUrl}','${fileName}')">⬇ Download PDF</button>
+            <button class="btn btn-primary" onclick="_saveInvoicePdf('${pdfUrl}','${escJs(fileName)}')">⬇ Download PDF</button>
         </div>
         <iframe src="${pdfUrl}" style="width:100%;height:60vh;border:1px solid var(--cream-dark);border-radius:8px" title="Invoice preview"></iframe>
     `;
