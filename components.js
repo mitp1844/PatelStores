@@ -201,12 +201,22 @@ function updateNav() {
     // Admin pages carry their own sidebar (brand, nav, user, sign-out).
     mainNav.style.display = isAdmin ? 'none' : '';
     footer.style.display = (isAdmin || isDriver) ? 'none' : '';
+    updateChatWidget();
     if (isAdmin) return;
 
     renderShopHeader(user, isDriver);
     const search = document.getElementById('home-search');
     if (search && currentRoute !== 'home') { search.value = ''; search.blur(); document.getElementById('search-cat').value = ''; }
     updateCartBadges();
+}
+
+/** The customer chat bubble covers buttons, so it is hidden on staff screens. */
+function updateChatWidget() {
+    const role = Store.getCurrentUser()?.role;
+    const hide = role === 'admin' || role === 'driver';
+    if (!window.Tawk_API?.hideWidget || window._chatHidden === hide) return;
+    window._chatHidden = hide;
+    hide ? Tawk_API.hideWidget() : Tawk_API.showWidget();
 }
 
 async function doLogout() {

@@ -29,6 +29,18 @@ const Store = {
 
     // ─── INITIALIZATION ─────────────────────────
 
+    /** All products, newest first. The first 1,000 also tell us the total, so the rest load at the same time. */
+    async _fetchProducts() {
+        const size = 1000;
+        const page = (from, options) => sb.from('products').select('*', options)
+            .order('created_at', { ascending: false }).order('id').range(from, from + size - 1)
+            .then(({ data, count, error }) => { if (error) throw new Error('Products: ' + error.message); return { data, count }; });
+        const first = await page(0, { count: 'exact' });
+        const rest = [];
+        for (let from = size; from < first.count; from += size) rest.push(page(from));
+        return [first, ...await Promise.all(rest)].flatMap(r => r.data);
+    },
+
     /**
      * Fetch all data from Supabase into _cache.
      * Call once on app startup before rendering anything.
@@ -38,17 +50,7 @@ const Store = {
 
         // Fetch all tables in parallel
         const [prodRes, ordRes, custRes, drvRes, catRes, flyRes, heroRes, setRes] = await Promise.all([
-            (async () => {
-    let all = [], from = 0, size = 1000;
-    while (true) {
-        const { data } = await sb.from('products').select('*').order('created_at', { ascending: false }).range(from, from + size - 1);
-        if (!data || data.length === 0) break;
-        all = all.concat(data);
-        if (data.length < size) break;
-        from += size;
-    }
-    return { data: all };
-})(),
+            this._fetchProducts().then(data => ({ data })),
             sb.from('orders').select('*').order('created_at', { ascending: false }),
             sb.from('customers').select('*').order('created_at', { ascending: false }),
             sb.from('drivers').select('*').order('created_at', { ascending: false }),
@@ -759,22 +761,15 @@ const Store = {
 
     /** Re-fetch orders from Supabase into cache. */
     async refreshOrders() {
-        const { data } = await sb.from('orders').select('*').order('created_at', { ascending: false });
+        const { data, error } = await sb.from('orders').select('*').order('created_at', { ascending: false });
+        if (error) { console.error('refreshOrders failed:', error.message); return null; } // keep what is on screen
         this._cache.orders = data || [];
         return this._cache.orders;
     },
 
     /** Re-fetch products from Supabase into cache. */
     async refreshProducts() {
-        let data = [], from = 0, size = 1000;
-while (true) {
-    const res = await sb.from('products').select('*').order('created_at', { ascending: false }).range(from, from + size - 1);
-    if (!res.data || res.data.length === 0) break;
-    data = data.concat(res.data);
-    if (res.data.length < size) break;
-    from += size;
-}
-        this._cache.products = data || [];
+        this._cache.products = await this._fetchProducts();
         return this._cache.products;
     },
 

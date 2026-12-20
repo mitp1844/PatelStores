@@ -37,7 +37,8 @@
     <link rel="stylesheet" href="/main.css?v=20260720e">
     <link rel="stylesheet" href="/components.css?v=20260720e">
     <link rel="stylesheet" href="/pages.css?v=20260720e">
-    <link rel="stylesheet" href="/shop.css?v=20261219s">
+    <link rel="stylesheet" href="/shop.css?v=20261219w">
+    <link rel="stylesheet" href="/admin.css?v=20261219w">
 </head>
 <body class="shop">
     <div id="app">
@@ -125,16 +126,16 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="/seo.js?v=20261219s"></script>
-    <script src="/supabase-config.js?v=20261219s"></script>
-    <script src="/data.js?v=20261219s"></script>
-    <script src="/store.js?v=20261219s"></script>
-    <script src="/router.js?v=20261219s"></script>
-    <script src="/components.js?v=20261219s"></script>
-    <script src="/pages-customer.js?v=20261219s"></script>
-    <script src="/pages-admin.js?v=20261219s"></script>
-    <script src="/pages-driver.js?v=20261219s"></script>
-    <script src="/app.js?v=20261219s"></script>
+    <script src="/seo.js?v=20261219w"></script>
+    <script src="/supabase-config.js?v=20261219w"></script>
+    <script src="/data.js?v=20261219w"></script>
+    <script src="/store.js?v=20261219w"></script>
+    <script src="/router.js?v=20261219w"></script>
+    <script src="/components.js?v=20261219w"></script>
+    <script src="/pages-customer.js?v=20261219w"></script>
+    <script src="/pages-admin.js?v=20261219w"></script>
+    <script src="/pages-driver.js?v=20261219w"></script>
+    <script src="/app.js?v=20261219w"></script>
 
     <!-- Nuke old service workers and cache -->
     <script>
@@ -164,6 +165,7 @@
     <script type="text/javascript">
     var Tawk_API=Tawk_API||{}, Tawk_LoadStart=new Date();
     // Keep the chat bubble clear of the cart bar on phones
+    Tawk_API.onLoad=function(){updateChatWidget();};
     Tawk_API.customStyle={visibility:{desktop:{position:'br',xOffset:20,yOffset:20},mobile:{position:'br',xOffset:10,yOffset:88}}};
     (function(){
     var s1=document.createElement("script"),s0=document.getElementsByTagName("script")[0];

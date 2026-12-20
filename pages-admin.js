@@ -4,11 +4,66 @@ window._newOrderAlerts = window._newOrderAlerts || 0;
 function handleNewOrderAlert(order) {
     window._newOrderAlerts++;
     playAlertSound();
-    showToast(`🔔 New order ${order.id} — ${formatRWF(order.total)}`, 'success');
-    if (['admin', 'admin-orders', 'admin-payments'].includes(currentRoute)) {
-        renderApp();
+    showToast(`New order ${order.id}, ${formatRWF(order.total)}`, 'success');
+    // Never redraw the screen while someone is typing or choosing a driver
+    if (['admin', 'admin-orders', 'admin-payments'].includes(currentRoute) && !_adminIsTyping()) renderApp();
+}
+
+function _adminIsTyping() {
+    return /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '') || document.getElementById('order-detail-modal').style.display !== 'none';
+}
+
+/** Runs a save once, with the button locked, and shows any problem in plain words. */
+async function adminRun(btn, work) {
+    if (btn?.disabled) return;
+    if (btn) { btn.disabled = true; btn.classList.add('busy'); }
+    try { return await work(); }
+    catch (err) {
+        console.error('[Admin]', err);
+        showToast(navigator.onLine ? 'Not saved: ' + err.message : 'Not saved. Check your internet connection.', 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.classList.remove('busy'); }
     }
 }
+
+/** Small photo for lists. Falls back to the original if the small copy is unavailable. */
+function adminThumb(src, size = 120) {
+    return src ? `<img loading="lazy" decoding="async" src="${escUrl(resizedImage(src, size))}" data-original="${escUrl(src)}" onerror="imageFallback(this)" alt="">` : '';
+}
+
+/** Phone photos are often 4 MB or more. Shrink them before upload so they save quickly and load fast for customers. */
+async function shrinkPhoto(file, max = 1200) {
+    const url = URL.createObjectURL(file);
+    try {
+        const img = new Image();
+        await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('This photo type is not supported. Use JPG or PNG.')); img.src = url; });
+        const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * scale);
+        c.height = Math.round(img.naturalHeight * scale);
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', 0.85);
+    } finally { URL.revokeObjectURL(url); }
+}
+
+/** Get the latest orders, for example after another employee changed one. */
+async function refreshAdminOrders(btn) {
+    await adminRun(btn, async () => {
+        if (!await Store.refreshOrders()) throw new Error('could not get the latest orders');
+        if (btn) showToast('Orders are up to date');
+        if (['admin', 'admin-orders', 'admin-payments'].includes(currentRoute) && !_adminIsTyping()) renderApp();
+    });
+}
+
+// Coming back to the admin after a minute away: get the latest orders quietly
+let _adminHiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { _adminHiddenAt = Date.now(); return; }
+    if (Store.getCurrentUser()?.role === 'admin' && Date.now() - _adminHiddenAt > 60000 && ['admin', 'admin-orders', 'admin-payments'].includes(currentRoute)) refreshAdminOrders();
+});
 
 // Line icons (feather-style) used across the admin sidebar
 const ADMIN_ICONS = {
@@ -35,259 +90,183 @@ function toggleAdminMenu(open) {
 }
 
 function adminShell(activeTab, content) {
-    const user = (typeof Store !== 'undefined' && Store.getCurrentUser && Store.getCurrentUser()) || { name: 'Admin' };
+    document.getElementById('order-detail-modal').style.display = 'none';
+    stopBarcodeScanner(); // never leave the camera running after changing screen
+    const user = Store.getCurrentUser() || { name: 'Admin' };
     const initial = (user.name || 'A').charAt(0).toUpperCase();
-    const orderBadge = window._newOrderAlerts > 0
-        ? `<span class="admin-nav-ct">${window._newOrderAlerts}</span>` : '';
+    const toCheck = _paymentsToCheck().length;
+    const fresh = Store.getOrders().filter(o => o.status === 'pending').length;
+    const badge = n => n > 0 ? `<span class="admin-nav-ct">${n}</span>` : '';
 
     const link = (tab, route, label, extra = '') => `
-        <a class="admin-nav ${activeTab===tab?'active':''}" onclick="toggleAdminMenu(false);navigate('${route}')">
-            <svg viewBox="0 0 24 24">${ADMIN_ICONS[tab]||''}</svg>
+        <a class="admin-nav ${activeTab === tab ? 'active' : ''}" href="#" ${activeTab === tab ? 'aria-current="page"' : ''} onclick="toggleAdminMenu(false);navigate('${route}');return false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">${ADMIN_ICONS[tab] || ''}</svg>
             <span>${label}</span>${extra}
         </a>`;
+    const group = (label, links) => `<div class="admin-nav-grp"><div class="admin-nav-label">${label}</div>${links}</div>`;
 
-    const nav = `
-        <div class="admin-nav-grp">
-            <div class="admin-nav-label">Operations</div>
-            ${link('dashboard','admin','Dashboard')}
-            ${link('orders','admin-orders','Orders',orderBadge)}
-            ${link('payments','admin-payments','Payments')}
-            ${link('customers','admin-customers','Customers')}
-            ${link('drivers','admin-drivers','Drivers')}
-        </div>
-        <div class="admin-nav-grp">
-            <div class="admin-nav-label">Catalog</div>
-            ${link('products','admin-products','Products')}
-            ${link('categories','admin-categories','Categories')}
-        </div>
-        <div class="admin-nav-grp">
-            <div class="admin-nav-label">Marketing</div>
-            ${link('flyers','admin-flyers','Flyers')}
-            ${link('hero','admin-hero','Hero Banner')}
-        </div>
-        <div class="admin-nav-grp">
-            <div class="admin-nav-label">System</div>
-            ${link('analytics','admin-analytics','Analytics')}
-            ${link('settings','admin-settings','Settings')}
-        </div>`;
+    const nav = group('Every day',
+            link('dashboard', 'admin', 'Home') + link('orders', 'admin-orders', 'Orders', badge(fresh))
+            + link('payments', 'admin-payments', 'Payments', badge(toCheck)) + link('products', 'admin-products', 'Products'))
+        + group('People', link('customers', 'admin-customers', 'Customers') + link('drivers', 'admin-drivers', 'Drivers'))
+        + group('Website', link('categories', 'admin-categories', 'Categories') + link('flyers', 'admin-flyers', 'Flyers') + link('hero', 'admin-hero', 'Home banner'))
+        + group('Manager', link('analytics', 'admin-analytics', 'Analytics') + link('settings', 'admin-settings', 'Settings'));
+
+    const tab = (id, route, label, n = 0) => `
+        <button class="${activeTab === id ? 'on' : ''}" onclick="navigate('${route}')">
+            <svg viewBox="0 0 24 24" aria-hidden="true">${ADMIN_ICONS[id]}</svg>${label}${badge(n)}
+        </button>`;
 
     return `
         <div class="admin-layout">
             <div class="admin-mtop">
                 <div class="admin-brand"><div class="admin-logo">P</div><b>Patel Stores</b></div>
-                <button class="admin-burger" onclick="toggleAdminMenu()" aria-label="Menu">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
-                </button>
             </div>
             <div class="admin-scrim" id="admin-scrim" onclick="toggleAdminMenu(false)"></div>
             <aside class="admin-sidebar" id="admin-side">
                 <div class="admin-brand admin-brand-top"><div class="admin-logo">P</div><b>Patel Stores</b></div>
-                <nav class="admin-nav-wrap">${nav}</nav>
+                <nav class="admin-nav-wrap" aria-label="Admin">${nav}</nav>
                 <div class="admin-userfoot">
                     <div class="admin-av">${esc(initial)}</div>
-                    <div class="admin-uinfo"><div class="nm">${esc(user.name || 'Admin')}</div><div class="rl">Administrator</div></div>
-                    <button class="admin-out" onclick="doLogout()" aria-label="Sign out">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
-                    </button>
+                    <div class="admin-uinfo"><div class="nm">${esc(user.name || 'Admin')}</div></div>
+                    <button class="admin-signout" onclick="doLogout()">Sign out</button>
                 </div>
             </aside>
             <div class="admin-content">${content}</div>
+            <nav class="admin-tabs" aria-label="Main screens">
+                ${tab('dashboard', 'admin', 'Home')}${tab('orders', 'admin-orders', 'Orders', fresh)}${tab('payments', 'admin-payments', 'Payments', toCheck)}${tab('products', 'admin-products', 'Products')}
+                <button class="${['dashboard', 'orders', 'payments', 'products'].includes(activeTab) ? '' : 'on'}" onclick="toggleAdminMenu()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>More</button>
+            </nav>
         </div>
     `;
+}
+
+// ── Orders: plain names and the one next step for each stage ──
+const ORDER_STAGES = {
+    'awaiting-payment': 'Waiting for payment',
+    pending: 'New order',
+    confirmed: 'Getting ready',
+    delivering: 'On the way',
+    delivered: 'Delivered',
+    cancelled: 'Cancelled'
+};
+const OPEN_STAGES = ['awaiting-payment', 'pending', 'confirmed', 'delivering'];
+const stageTag = status => `<span class="tag tag-${esc(status)}">${esc(ORDER_STAGES[status] || status)}</span>`;
+const _paymentsToCheck = () => Store.getOrders().filter(o => o.status === 'awaiting-payment' && o.payment_proof);
+
+function _nextStep(o) {
+    const id = escJs(o.id);
+    if (o.status === 'awaiting-payment') return o.payment_proof
+        ? `<button class="btn btn-primary" onclick="navigate('admin-payments')">Check payment</button>`
+        : `<span class="a-wait">No payment screenshot yet. Call the customer.</span>`;
+    if (o.status === 'pending') return `<button class="btn btn-primary" onclick="changeOrderStatus('${id}','confirmed',this)">Accept order</button>`;
+    if (o.status === 'confirmed') {
+        const drivers = Store.getDrivers();
+        if (!drivers.length) return `<button class="btn btn-primary" onclick="changeOrderStatus('${id}','delivering',this)">Send for delivery</button>`;
+        return `<select class="form-input" aria-label="Driver for ${esc(o.id)}"><option value="">Choose a driver</option>${drivers.map(d => `<option value="${esc(d.id)}" ${o.driver_id === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
+            <button class="btn btn-primary" onclick="assignDriverToOrder('${id}',this.previousElementSibling.value,this)">Send with driver</button>`;
+    }
+    if (o.status === 'delivering') return `<button class="btn btn-primary" onclick="changeOrderStatus('${id}','delivered',this)">Mark as delivered</button>`;
+    return '';
 }
 
 // ── Helper: Order Card (used everywhere instead of table rows) ──
 function orderCard(o, showActions = false) {
-    const store = STORES.find(s => s.id === o.store_id);
-    const drivers = Store.getDrivers();
-    const statusColor = {'awaiting-payment':'#B45309',pending:'#EA580C',confirmed:'#2563EB',delivering:'#D97706',delivered:'#16A34A',cancelled:'#DC2626'}[o.status] || '#666';
-
+    const items = o.items || [];
+    const count = items.reduce((s, it) => s + it.qty, 0);
+    const driver = o.driver_id && Store.getDrivers().find(d => d.id === o.driver_id);
     return `
-        <div class="card" style="margin-bottom:8px;border-left:3px solid ${statusColor}">
-            <div class="card-body" style="padding:12px">
-                <div style="display:flex;justify-content:space-between;align-items:start;flex-wrap:wrap;gap:6px;margin-bottom:6px;cursor:pointer" onclick="showOrderDetail('${escJs(o.id)}')" title="Click to enlarge">
-                    <div>
-                        <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px">
-                            <span style="font-weight:700;font-family:var(--font-mono);font-size:0.82rem">${esc(o.id)}</span>
-                            ${statusTag(o.status)}
-                            <span style="font-size:0.7rem;color:var(--light-slate)">🔍</span>
-                        </div>
-                        <div style="font-size:0.78rem;color:var(--slate)">${esc(store?.name?.replace('Patel ','') || '')}</div>
-                    </div>
-                    <div style="text-align:right">
-                        <div style="font-weight:800;color:var(--forest);font-size:1rem">${formatRWF(o.total)}</div>
-                        <div style="font-size:0.72rem;color:var(--light-slate)">${formatDateTime(o.created_at)}</div>
-                    </div>
-                </div>
-                <div style="background:#F0F7F4;border-radius:8px;padding:8px 10px;margin-bottom:8px">
-                    <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--light-slate);margin-bottom:4px">Customer</div>
-                    <div style="font-size:0.85rem;font-weight:600;color:var(--coffee)">👤 ${esc(o.customer_name || 'Guest')}</div>
-                    ${o.business_name ? `<div style="font-size:0.8rem;color:var(--coffee);margin-top:2px">🏢 ${esc(o.business_name)}</div>` : ''}
-                    ${o.tin_number ? `<div style="font-size:0.8rem;color:var(--slate);margin-top:2px">🧾 TIN: ${esc(o.tin_number)}</div>` : ''}
-                    <div style="font-size:0.8rem;color:var(--slate);margin-top:2px">📞 ${esc(o.customer_phone || 'No phone')}</div>
-                    <div style="font-size:0.8rem;color:var(--slate);margin-top:2px">📍 ${esc(o.customer_address || 'No address')}</div>
-                </div>
-                <div style="background:var(--cream-light);border-radius:8px;padding:8px 10px;margin-bottom:${showActions ? '8px' : '0'}">
-                    <div style="font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--light-slate);margin-bottom:4px">Items (${esc(o.items.reduce((s,it)=>s+it.qty,0))})</div>
-                    ${o.items.map(it => {
-                        const liveProduct = Store.getProducts().find(p => p.id === it.productId);
-                        const img = it.image || liveProduct?.image || (liveProduct?.images && liveProduct.images[0]) || null;
-                        const thumb = img
-                            ? `<img src="${escUrl(img)}" style="width:32px;height:32px;border-radius:6px;object-fit:cover;flex-shrink:0" onerror="this.outerHTML='<span style=\\'font-size:1.1rem\\'>${escJs(esc(it.emoji || '📦'))}</span>'">`
-                            : `<span style="font-size:1.1rem;width:32px;text-align:center;flex-shrink:0">${esc(it.emoji || '📦')}</span>`;
-                        return `
-                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;font-size:0.82rem">
-                            <div style="display:flex;align-items:center;gap:8px;min-width:0">
-                                ${thumb}
-                                <span style="color:var(--coffee);overflow:hidden;text-overflow:ellipsis">${esc(it.name)}</span>
-                            </div>
-                            <span style="font-weight:700;color:var(--forest);white-space:nowrap">× ${esc(it.qty)}</span>
-                        </div>`;
-                    }).join('')}
-                </div>
-                ${showActions ? `
-                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;padding-top:8px;border-top:1px solid var(--cream-dark)">
-                    <select class="form-input" style="padding:6px 8px;font-size:0.78rem;flex:1;min-width:120px" onchange="changeOrderStatus('${escJs(o.id)}',this.value)">
-                        ${['awaiting-payment','pending','confirmed','delivering','delivered','cancelled'].map(s =>
-                            `<option value="${s}" ${o.status===s?'selected':''}>${s.charAt(0).toUpperCase()+s.slice(1).replace('-',' ')}</option>`
-                        ).join('')}
-                    </select>
-                    ${o.status === 'confirmed' ? `
-                        <select class="form-input" style="padding:6px 8px;font-size:0.78rem;flex:1;min-width:120px" onchange="assignDriverToOrder('${escJs(o.id)}',this.value)">
-                            <option value="">Assign driver...</option>
-                            ${drivers.map(d => `<option value="${esc(d.id)}" ${o.driver_id===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}
-                        </select>
-                    ` : ''}
-                    <div style="font-size:0.75rem;color:var(--slate)">${paymentLabel(o.payment_method)}</div>
-                    <button class="btn btn-outline btn-sm" style="padding:6px 10px;font-size:0.75rem" onclick="downloadInvoice('${escJs(o.id)}')">📄 View Invoice</button>
-                </div>
-                ` : ''}
+        <article class="a-order s-${esc(o.status)}">
+            <div class="a-order-top">
+                <div>${stageTag(o.status)}<h3>${esc(o.customer_name || 'Guest')}</h3><p class="a-dim">${esc(o.id)}, ${formatDateTime(o.created_at)}</p></div>
+                <div class="a-order-sum"><b>${formatRWF(o.total)}</b><span class="a-dim">${o.payment_method === 'cod' ? 'Cash on delivery' : o.payment_verified ? 'MoMo, paid' : 'MoMo'}</span></div>
             </div>
-        </div>
-    `;
-}
-
-// ── Helper: Product Card ──
-function adminProductCard(p) {
-    const images = Array.isArray(p.images) ? p.images : (p.image ? [p.image] : []);
-    const img = images.length > 0 ? `<img src="${escUrl(images[0])}" style="width:100%;height:100%;object-fit:cover">` : `<span style="font-size:1.8rem">${esc(p.emoji)}</span>`;
-    const stockColor = p.stock === 0 ? 'var(--red)' : p.stock <= 5 ? 'var(--orange)' : 'var(--forest)';
-    const stockText = p.stock === 0 ? 'Out of stock' : p.stock != null ? p.stock + ' left' : 'In stock';
-    const isAvailable = p.available !== false;
-
-    return `
-       <div class="card" style="margin-bottom:8px;${isAvailable ? '' : 'opacity:0.6'}" data-barcode="${esc(p.barcode || '')}">
-            <div class="card-body" style="padding:10px;display:flex;align-items:center;gap:10px">
-                <div style="width:52px;height:52px;border-radius:var(--radius-sm);background:var(--cream);overflow:hidden;flex-shrink:0;display:flex;align-items:center;justify-content:center">
-                    ${img}
-                </div>
-                <div style="flex:1;min-width:0">
-                    <div style="font-weight:600;font-size:0.88rem;color:var(--coffee);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.name)}${isAvailable ? '' : ' <span style="color:var(--red);font-weight:700;font-size:0.68rem">· UNAVAILABLE</span>'}</div>
-                    <div style="display:flex;gap:8px;align-items:center;margin-top:2px">
-                        <span style="font-weight:800;color:var(--forest);font-size:0.88rem">${formatRWF(p.price)}</span>
-                        <span style="font-size:0.72rem;font-weight:600;color:${stockColor}">${esc(stockText)}</span>
-                    </div>
-                    ${p.barcode ? `<div style="font-size:0.7rem;color:var(--light-slate);margin-top:1px">📊 ${esc(p.barcode)}</div>` : ''}
-                </div>
-                <div style="display:flex;gap:4px;flex-shrink:0">
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="toggleProductAvailability('${escJs(p.id)}',${isAvailable})" title="${isAvailable ? 'Mark unavailable' : 'Mark available'}">${isAvailable ? '🚫' : '✅'}</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="showEditProductForm('${escJs(p.id)}')">✏️</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="deleteProduct('${escJs(p.id)}')">🗑️</button>
-                </div>
+            <p class="a-contact">${o.customer_phone ? `<a href="tel:${esc(String(o.customer_phone).replace(/[^\d+]/g, ''))}">${esc(o.customer_phone)}</a>` : 'No phone'}<span>${esc(o.customer_address || 'No address')}</span></p>
+            ${o.business_name || o.tin_number ? `<p class="a-dim">${esc(o.business_name || '')} ${o.tin_number ? 'TIN ' + esc(o.tin_number) : ''}</p>` : ''}
+            <p class="a-items"><b>${esc(count)} item${count === 1 ? '' : 's'}:</b> ${items.slice(0, 4).map(it => `${esc(it.qty)} × ${esc(it.name)}`).join(', ')}${items.length > 4 ? ` and ${items.length - 4} more` : ''}</p>
+            ${driver ? `<p class="a-dim">Driver: ${esc(driver.name)}</p>` : ''}
+            <div class="a-order-act">
+                ${showActions ? _nextStep(o) : ''}
+                <button class="btn btn-outline" onclick="showOrderDetail('${escJs(o.id)}')">See order</button>
             </div>
-        </div>
-    `;
+        </article>`;
 }
 
 // ═══════════════════════════════════════════
-// DASHBOARD
+// HOME
 // ═══════════════════════════════════════════
 function renderAdminDashboard() {
     const orders = Store.getOrders();
-    const customers = Store.getCustomers();
     const products = Store.getProducts();
-    const totalRevenue = orders.filter(o => o.status !== 'cancelled').reduce((s, o) => s + o.total, 0);
-    const pending = orders.filter(o => o.status === 'pending' || o.status === 'awaiting-payment').length;
-    const delivering = orders.filter(o => o.status === 'delivering').length;
+    const n = s => orders.filter(o => o.status === s).length;
+    const today = _todayStr();
+    const todays = orders.filter(o => _dayInStoreTz(o.created_at) === today && o.status !== 'cancelled');
+    const open = orders.filter(o => OPEN_STAGES.includes(o.status));
+    const soldOut = products.filter(p => p.stock === 0).length;
+    const first = String(Store.getCurrentUser()?.name || '').split(' ')[0];
 
-    const content = `
+    const job = (num, label, click) => `
+        <button class="a-job ${num ? 'has' : ''}" onclick="${click}"><b>${num}</b><span>${label}</span></button>`;
+
+    document.getElementById('page-container').innerHTML = adminShell('dashboard', `
         <div class="admin-header">
-            <div>
-                <h1 style="font-size:1.4rem">Dashboard</h1>
-                <p style="color:var(--slate);font-size:0.85rem">Welcome back, Admin</p>
-            </div>
+            <div><h1>Hello${first ? ', ' + esc(first) : ''}</h1>
+            <p class="a-dim">Today: ${todays.length} order${todays.length === 1 ? '' : 's'}, ${formatRWF(todays.reduce((s, o) => s + o.total, 0))}</p></div>
+            <button class="btn btn-outline" onclick="refreshAdminOrders(this)">Refresh</button>
         </div>
-
-        <div class="stats-grid">
-            <div class="stat-card saffron">
-                <div class="stat-label">Revenue</div>
-                <div class="stat-value" style="font-size:1.4rem">${formatRWF(totalRevenue)}</div>
-                <div class="stat-sub">${orders.length} total orders</div>
-            </div>
-            <div class="stat-card green">
-                <div class="stat-label">Customers</div>
-                <div class="stat-value">${customers.length}</div>
-                <div class="stat-sub">Registered</div>
-            </div>
-            <div class="stat-card terra">
-                <div class="stat-label">Pending</div>
-                <div class="stat-value">${pending}</div>
-                <div class="stat-sub">${delivering} delivering</div>
-            </div>
-            <div class="stat-card blue">
-                <div class="stat-label">Products</div>
-                <div class="stat-value">${products.length}</div>
-                <div class="stat-sub">In catalog</div>
-            </div>
+        <h2>What needs doing</h2>
+        <div class="a-jobs">
+            ${job(_paymentsToCheck().length, 'Payments to check', "navigate('admin-payments')")}
+            ${job(n('pending'), 'New orders to accept', "showOrders('pending')")}
+            ${job(n('confirmed'), 'Orders to send out', "showOrders('confirmed')")}
+            ${job(n('delivering'), 'On the way', "showOrders('delivering')")}
+            ${job(soldOut, 'Products sold out', "showProducts('out')")}
         </div>
-
-        <div style="margin-bottom:var(--gap-md)">
-            <h3 style="font-family:var(--font-body);font-weight:700;margin-bottom:var(--gap-sm);font-size:1rem">Recent Orders</h3>
-            ${orders.slice(0, 6).map(o => orderCard(o)).join('')}
-            ${orders.length === 0 ? '<div class="empty-state" style="padding:var(--gap-lg)"><div class="empty-icon">📋</div><h3>No orders yet</h3></div>' : ''}
+        <div class="a-quick">
+            <button class="btn btn-primary btn-lg" onclick="navigate('admin-products');openBarcodeScanner()">Scan a product</button>
+            <button class="btn btn-outline btn-lg" onclick="navigate('admin-products');showAddProductForm()">Add a product</button>
         </div>
-    `;
+        <div class="a-head"><h2>Open orders</h2>${open.length > 5 ? `<button class="btn btn-ghost" onclick="showOrders('all')">See all ${open.length}</button>` : ''}</div>
+        ${open.slice(0, 5).map(o => orderCard(o, true)).join('')}
+        ${open.length ? '' : '<div class="a-empty"><h3>No open orders</h3><p>New orders will appear here with a sound.</p></div>'}
+    `);
+}
 
-    document.getElementById('page-container').innerHTML = adminShell('dashboard', content);
+/** Open the Orders screen on one stage, across all days. */
+function showOrders(stage) {
+    _orderDateMode = 'open'; _orderFilter = stage; _orderQuery = ''; _ordersShown = ADMIN_PAGE;
+    navigate('admin-orders');
 }
 
 // ═══════════════════════════════════════════
 // ORDERS
 // ═══════════════════════════════════════════
+const ADMIN_PAGE = 30; // how many orders, products or customers are drawn at a time
 let _orderFilter = 'all';
-// Defaults to 'today' so the view starts clean each day; pick a date/range to see older orders.
-let _orderDateMode = 'today'; // 'today' | 'range' | 'all'
+// Starts on every unfinished order, whatever day it came in, so nothing is missed overnight
+let _orderDateMode = 'open'; // 'open' | 'today' | 'range' | 'all'
 let _orderDateFrom = null;
 let _orderDateTo = null;
+let _orderQuery = '';
+let _ordersShown = ADMIN_PAGE;
 
 // STORE_TZ (Africa/Kigali) is defined in data.js. "Today" and each order's day
 // are computed in the store's timezone so they mean the store's day no matter
 // where the admin is viewing from.
+const _storeDayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: STORE_TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
 
 // Returns YYYY-MM-DD for a given date (or now) in the store's timezone.
 function _dayInStoreTz(dateLike) {
     const d = dateLike ? new Date(dateLike) : new Date();
-    if (isNaN(d)) return '';
-    // en-CA formats as YYYY-MM-DD
-    return new Intl.DateTimeFormat('en-CA', {
-        timeZone: STORE_TZ, year: 'numeric', month: '2-digit', day: '2-digit'
-    }).format(d);
+    return isNaN(d) ? '' : _storeDayFormat.format(d);
 }
 
 function _todayStr() {
     return _dayInStoreTz();
 }
 
-// Format a YYYY-MM-DD string as "28 Oct 2026" without any timezone shifting.
-function _fmtDayLabel(ymd) {
-    if (!ymd) return '';
-    const parts = ymd.split('-');
-    if (parts.length !== 3) return ymd;
-    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    return `${parseInt(parts[2],10)} ${months[parseInt(parts[1],10)-1]} ${parts[0]}`;
-}
-
 function _filterOrdersByDate(orders) {
+    if (_orderDateMode === 'open') return orders.filter(o => OPEN_STAGES.includes(o.status));
     if (_orderDateMode === 'today') {
         const today = _todayStr();
         return orders.filter(o => _dayInStoreTz(o.created_at) === today);
@@ -301,80 +280,56 @@ function _filterOrdersByDate(orders) {
     return orders;
 }
 
-function _orderDateScopeLabel() {
-    if (_orderDateMode === 'today') return `Today · ${_fmtDayLabel(_todayStr())}`;
-    if (_orderDateMode === 'range' && _orderDateFrom && _orderDateTo) return `${_fmtDayLabel(_orderDateFrom)} – ${_fmtDayLabel(_orderDateTo)}`;
-    return 'All time';
-}
-
 function renderAdminOrders() {
     window._newOrderAlerts = 0;
-    const allOrders = Store.getOrders();
-    const dateFiltered = _filterOrdersByDate(allOrders);
-    const orders = _orderFilter === 'all' ? dateFiltered : dateFiltered.filter(o => o.status === _orderFilter);
+    const scoped = _filterOrdersByDate(Store.getOrders());
+    const stages = _orderDateMode === 'open' ? OPEN_STAGES : Object.keys(ORDER_STAGES);
+    if (_orderFilter !== 'all' && !stages.includes(_orderFilter)) _orderFilter = 'all';
+    const chip = (id, label, n) => `<button class="a-chip ${_orderFilter === id ? 'on' : ''}" aria-pressed="${_orderFilter === id}" onclick="setOrderFilter('${id}')">${label} <b>${n}</b></button>`;
+    const mode = (id, label) => `<button class="${_orderDateMode === id ? 'on' : ''}" aria-pressed="${_orderDateMode === id}" onclick="setOrderDateMode('${id}')">${label}</button>`;
 
-    // Count per status for filter badges — scoped to the current date range, not all-time
-    const counts = {
-        all: dateFiltered.length,
-        'awaiting-payment': dateFiltered.filter(o => o.status === 'awaiting-payment').length,
-        pending: dateFiltered.filter(o => o.status === 'pending').length,
-        confirmed: dateFiltered.filter(o => o.status === 'confirmed').length,
-        delivering: dateFiltered.filter(o => o.status === 'delivering').length,
-        delivered: dateFiltered.filter(o => o.status === 'delivered').length,
-        cancelled: dateFiltered.filter(o => o.status === 'cancelled').length,
-    };
-    const filters = [
-        { id: 'all', label: 'All' },
-        { id: 'awaiting-payment', label: 'Awaiting Pay' },
-        { id: 'pending', label: 'Pending' },
-        { id: 'confirmed', label: 'Confirmed' },
-        { id: 'delivering', label: 'Delivering' },
-        { id: 'delivered', label: 'Delivered' },
-        { id: 'cancelled', label: 'Cancelled' },
-    ];
-
-    const content = `
-        <div class="admin-header">
-            <h1 style="font-size:1.3rem">Orders (${counts.all})</h1>
+    document.getElementById('page-container').innerHTML = adminShell('orders', `
+        <div class="admin-header"><h1>Orders</h1><button class="btn btn-outline" onclick="refreshAdminOrders(this)">Refresh</button></div>
+        <div class="a-tools">
+            <div class="a-seg">${mode('open', 'Not finished')}${mode('today', 'Today')}${mode('all', 'All')}${mode('range', 'Pick dates')}</div>
+            <input type="search" class="form-input a-search" placeholder="Name, phone or order number" aria-label="Search orders" value="${esc(_orderQuery)}" oninput="_orderQuery=this.value;_ordersShown=ADMIN_PAGE;_drawAdminOrders()">
         </div>
+        ${_orderDateMode === 'range' ? `<div class="a-dates">
+            <label>From <input type="date" id="order-date-from" class="form-input" value="${_orderDateFrom || ''}"></label>
+            <label>To <input type="date" id="order-date-to" class="form-input" value="${_orderDateTo || ''}"></label>
+            <button class="btn btn-secondary" onclick="applyOrderDateRange()">Show orders</button></div>` : ''}
+        <div class="a-chips">${chip('all', 'All', scoped.length)}${stages.map(s => chip(s, ORDER_STAGES[s], scoped.filter(o => o.status === s).length)).join('')}</div>
+        <div id="admin-orders-list"></div>
+    `);
+    _drawAdminOrders();
+}
 
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-            <button class="btn btn-sm ${_orderDateMode==='today'?'btn-primary':'btn-outline'}" onclick="setOrderDateMode('today')">Today</button>
-            <button class="btn btn-sm ${_orderDateMode==='all'?'btn-primary':'btn-outline'}" onclick="setOrderDateMode('all')">All Time</button>
-            <input type="date" id="order-date-from" class="form-input" style="padding:6px 8px;font-size:0.78rem;width:130px" value="${_orderDateFrom || ''}">
-            <span style="font-size:0.78rem;color:var(--slate)">to</span>
-            <input type="date" id="order-date-to" class="form-input" style="padding:6px 8px;font-size:0.78rem;width:130px" value="${_orderDateTo || ''}">
-            <button class="btn btn-secondary btn-sm" onclick="applyOrderDateRange()">Go</button>
-            <span style="font-size:0.78rem;color:var(--slate);font-weight:600;margin-left:4px">Showing: ${_orderDateScopeLabel()}</span>
-        </div>
+function _drawAdminOrders() {
+    const q = _orderQuery.trim().toLowerCase();
+    const digits = q.replace(/\D/g, '');
+    // A search looks through every order, so nobody has to guess the right tab first
+    const list = !q
+        ? _filterOrdersByDate(Store.getOrders()).filter(o => _orderFilter === 'all' || o.status === _orderFilter)
+        : Store.getOrders().filter(o => (`${o.id} ${o.customer_name || ''} ${o.business_name || ''}`.toLowerCase().includes(q) || (digits.length > 2 && String(o.customer_phone || '').replace(/\D/g, '').includes(digits))));
+    document.getElementById('admin-orders-list').innerHTML =
+        list.slice(0, _ordersShown).map(o => orderCard(o, true)).join('')
+        + _moreButton(list.length, _ordersShown, '_ordersShown+=ADMIN_PAGE;_drawAdminOrders()')
+        + (list.length ? '' : `<div class="a-empty"><h3>${q ? 'No order matches your search' : _orderDateMode === 'open' ? 'Nothing waiting here' : 'No orders here'}</h3>${_orderDateMode !== 'all' ? `<p><a href="#" onclick="setOrderDateMode('all');return false">Look in all orders</a></p>` : ''}</div>`);
+}
 
-        <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;margin-bottom:12px;-webkit-overflow-scrolling:touch">
-            ${filters.map(f => `
-                <button onclick="setOrderFilter('${escJs(f.id)}')"
-                    style="white-space:nowrap;padding:6px 12px;border-radius:20px;font-size:0.8rem;font-weight:600;cursor:pointer;border:1px solid ${_orderFilter===f.id?'var(--forest)':'var(--cream-dark)'};background:${_orderFilter===f.id?'var(--forest)':'white'};color:${_orderFilter===f.id?'white':'var(--slate)'}">
-                    ${esc(f.label)} ${counts[f.id] > 0 ? `(${counts[f.id]})` : ''}
-                </button>
-            `).join('')}
-        </div>
-        ${orders.map(o => orderCard(o, true)).join('')}
-        ${orders.length === 0 ? `
-            <div class="empty-state">
-                <div class="empty-icon">📦</div>
-                <h3>No ${_orderFilter === 'all' ? '' : _orderFilter.replace('-',' ')} orders ${_orderDateMode === 'today' ? 'today' : _orderDateMode === 'range' ? 'in this date range' : ''}</h3>
-                ${_orderDateMode !== 'all' ? `<p>Try <a href="#" onclick="setOrderDateMode('all');return false">viewing all orders</a>, or pick a date range above.</p>` : ''}
-            </div>
-        ` : ''}
-    `;
-    document.getElementById('page-container').innerHTML = adminShell('orders', content);
+function _moreButton(total, shown, click) {
+    return total > shown ? `<div class="a-more"><p class="a-dim">Showing ${shown} of ${total.toLocaleString()}</p><button class="btn btn-outline btn-lg" onclick="${click}">Show more</button></div>` : '';
 }
 
 function setOrderFilter(status) {
     _orderFilter = status;
+    _ordersShown = ADMIN_PAGE;
     renderAdminOrders();
 }
 
 function setOrderDateMode(mode) {
     _orderDateMode = mode;
+    _ordersShown = ADMIN_PAGE;
     renderAdminOrders();
 }
 
@@ -385,7 +340,7 @@ function applyOrderDateRange() {
     if (from > to) return showToast('Start date must be before end date', 'error');
     _orderDateFrom = from;
     _orderDateTo = to;
-    _orderDateMode = 'range';
+    _ordersShown = ADMIN_PAGE;
     renderAdminOrders();
 }
 
@@ -402,7 +357,7 @@ function showOrderDetail(orderId) {
         const liveProduct = products.find(p => p.id === it.productId);
         const img = it.image || liveProduct?.image || (liveProduct?.images && liveProduct.images[0]) || null;
         const thumb = img
-            ? `<img src="${escUrl(img)}" style="width:48px;height:48px;border-radius:8px;object-fit:cover;flex-shrink:0" onerror="this.outerHTML='<span style=\\'font-size:1.6rem\\'>${escJs(esc(it.emoji || '📦'))}</span>'">`
+            ? `<img src="${escUrl(resizedImage(img, 120))}" style="width:48px;height:48px;border-radius:8px;object-fit:contain;background:#fff;flex-shrink:0" onerror="this.outerHTML='<span style=\\'font-size:1.6rem\\'>${escJs(esc(it.emoji || '📦'))}</span>'">`
             : `<span style="font-size:1.6rem;width:48px;text-align:center;flex-shrink:0">${esc(it.emoji || '📦')}</span>`;
         return `
             <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--cream-dark)">
@@ -420,7 +375,7 @@ function showOrderDetail(orderId) {
         <div style="padding:4px">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
                 <span style="font-weight:700;font-family:var(--font-mono);font-size:1rem">${esc(o.id)}</span>
-                ${statusTag(o.status)}
+                ${stageTag(o.status)}
             </div>
             <div style="font-size:0.8rem;color:var(--slate);margin-bottom:16px">${esc(store?.name || '')} · ${formatDateTime(o.created_at)}</div>
 
@@ -459,30 +414,44 @@ function showOrderDetail(orderId) {
                 <img src="${escUrl(o.payment_proof)}" style="max-width:100%;border-radius:10px;border:1px solid var(--cream-dark);cursor:pointer" onclick="window.open(this.src,'_blank')">
             </div>` : ''}
 
-            <button class="btn btn-primary btn-full" onclick="downloadInvoice('${escJs(o.id)}')">📄 View Invoice</button>
+            <div class="a-detail-act">
+                <button class="btn btn-primary btn-full" onclick="downloadInvoice('${escJs(o.id)}')">Open invoice</button>
+                <label>Made a mistake? Change the stage
+                    <select class="form-input" onchange="changeOrderStatus('${escJs(o.id)}',this.value,this)">${Object.entries(ORDER_STAGES).map(([v, l]) => `<option value="${v}" ${o.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+                </label>
+            </div>
         </div>
     `;
     document.getElementById('order-detail-content').innerHTML = content;
     document.getElementById('order-detail-modal').style.display = 'flex';
 }
 
-async function changeOrderStatus(orderId, status) {
-    const order = await Store.updateOrderStatus(orderId, status);
-    showToast('Order ' + orderId + ' → ' + status.replace('-',' '));
-    if (order) {
-        showEmailPreview('status-update', {
-            orderId: order.id, customerName: order.customer_name,
-            customerEmail: order.customer_email, storeId: order.store_id, status: order.status
-        });
-    }
-    renderAdminOrders();
+/** After an order changes, redraw whichever screen is open. */
+function _orderChanged(message) {
+    showToast(message);
+    document.getElementById('order-detail-modal').style.display = 'none';
+    document.activeElement?.blur?.();
+    const y = window.scrollY;
+    renderApp();
+    window.scrollTo({ top: y, behavior: 'instant' });
 }
 
-async function assignDriverToOrder(orderId, driverId) {
-    if (!driverId) return;
-    await Store.assignDriver(orderId, driverId);
-    showToast('Driver assigned to ' + orderId);
-    renderAdminOrders();
+async function changeOrderStatus(orderId, status, btn) {
+    const o = Store.getOrders().find(x => x.id === orderId);
+    if (!o || o.status === status) return;
+    if (status === 'cancelled' && !confirm(`Cancel the order for ${o.customer_name || 'this customer'}?`)) { if (btn) btn.value = o.status; return; }
+    await adminRun(btn, async () => {
+        await Store.updateOrderStatus(orderId, status);
+        _orderChanged(`${o.customer_name || orderId}: ${ORDER_STAGES[status]}`);
+    });
+}
+
+async function assignDriverToOrder(orderId, driverId, btn) {
+    if (!driverId) return showToast('Choose a driver first', 'error');
+    await adminRun(btn, async () => {
+        await Store.assignDriver(orderId, driverId);
+        _orderChanged('Sent with ' + (Store.getDrivers().find(d => d.id === driverId)?.name || 'driver'));
+    });
 }
 
 // ═══════════════════════════════════════════
@@ -490,11 +459,11 @@ async function assignDriverToOrder(orderId, driverId) {
 // ═══════════════════════════════════════════
 function renderAdminPayments() {
     const orders = Store.getOrders();
-    const awaitingPayment = orders.filter(o => o.status === 'awaiting-payment' && o.payment_proof);
+    const awaitingPayment = _paymentsToCheck();
     const verifiedRecently = orders.filter(o => o.payment_verified && o.payment_method !== 'cod').slice(0, 10);
 
     const awaitingCards = awaitingPayment.length === 0
-        ? '<div class="empty-state" style="padding:var(--gap-lg)"><div class="empty-icon">✅</div><h3>All payments verified</h3><p>No pending proofs to review.</p></div>'
+        ? '<div class="empty-state" style="padding:var(--gap-lg)"><div class="empty-icon">✅</div><h3>No payments to check</h3></div>'
         : awaitingPayment.map(o => `
             <div class="card" style="margin-bottom:10px;border-left:3px solid #B45309">
                 <div class="card-body" style="padding:12px">
@@ -502,7 +471,7 @@ function renderAdminPayments() {
                         <div>
                             <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px">
                                 <span style="font-weight:700;font-family:var(--font-mono);font-size:0.82rem">${esc(o.id)}</span>
-                                ${statusTag(o.status)}
+                                ${stageTag(o.status)}
                             </div>
                             <div style="font-weight:600;font-size:0.9rem">${esc(o.customer_name)}</div>
                             <div style="font-size:0.78rem;color:var(--slate)">${esc(o.customer_phone)} · ${esc(o.customer_email)}</div>
@@ -524,11 +493,11 @@ function renderAdminPayments() {
                     </div>
                     <div style="margin-bottom:10px">
                         <div style="font-weight:600;font-size:0.78rem;margin-bottom:4px">Payment Screenshot:</div>
-                        <img src="${escUrl(o.payment_proof)}" style="max-width:100%;max-height:300px;border-radius:var(--radius-md);border:1px solid var(--cream-dark)" onclick="window.open(this.src,'_blank')">
+                        <img loading="lazy" src="${escUrl(o.payment_proof)}" alt="Payment screenshot" style="cursor:zoom-in;max-width:100%;max-height:420px;border-radius:var(--radius-md);border:1px solid var(--cream-dark)" onclick="window.open(this.src,'_blank')">
                     </div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap">
-                        <button class="btn btn-secondary btn-sm" style="flex:1" onclick="verifyPayment('${escJs(o.id)}',true)">✓ Confirm</button>
-                        <button class="btn btn-danger btn-sm" style="flex:1" onclick="verifyPayment('${escJs(o.id)}',false)">✕ Reject</button>
+                        <button class="btn btn-primary" style="flex:2" onclick="verifyPayment('${escJs(o.id)}',true,this)">Money received</button>
+                        <button class="btn btn-outline a-del" style="flex:1" onclick="verifyPayment('${escJs(o.id)}',false,this)">Reject</button>
                     </div>
                 </div>
             </div>
@@ -537,17 +506,17 @@ function renderAdminPayments() {
     const content = `
         <div class="admin-header">
             <div>
-                <h1 style="font-size:1.3rem">Payments</h1>
-                <p style="color:var(--slate);font-size:0.82rem">Review MoMo payment screenshots</p>
+                <h1>Payments</h1>
+                <p style="color:var(--slate);font-size:0.82rem">Check that the amount and name on the screenshot match, and that the money is in your MoMo account.</p>
             </div>
             ${awaitingPayment.length > 0 ? `<span class="tag tag-awaiting-payment" style="font-size:0.78rem;padding:5px 12px">${awaitingPayment.length} pending</span>` : ''}
         </div>
 
-        <h3 style="margin-bottom:var(--gap-sm);font-size:0.95rem">Pending Verification</h3>
+        <h3 style="margin-bottom:var(--gap-sm);font-size:0.95rem">To check</h3>
         ${awaitingCards}
 
         ${verifiedRecently.length > 0 ? `
-            <h3 style="margin:var(--gap-lg) 0 var(--gap-sm);font-size:0.95rem">Recently Verified</h3>
+            <h3 style="margin:var(--gap-lg) 0 var(--gap-sm);font-size:0.95rem">Confirmed recently</h3>
             ${verifiedRecently.map(o => orderCard(o)).join('')}
         ` : ''}
     `;
@@ -555,265 +524,188 @@ function renderAdminPayments() {
     document.getElementById('page-container').innerHTML = adminShell('payments', content);
 }
 
-async function verifyPayment(orderId, approved) {
-    if (approved) {
-        await sb.from('orders').update({ payment_verified: true, status: 'pending' }).eq('id', orderId);
+async function verifyPayment(orderId, approved, btn) {
+    const o = Store.getOrders().find(x => x.id === orderId);
+    if (!approved && !confirm(`Reject this payment? The order for ${o?.customer_name || 'this customer'} will be cancelled.`)) return;
+    await adminRun(btn, async () => {
+        const { error } = await sb.from('orders').update({ payment_verified: approved, status: approved ? 'pending' : 'cancelled' }).eq('id', orderId).select().single();
+        if (error) throw new Error(error.message);
         await Store.refreshOrders();
-        showToast('Payment confirmed — order processing', 'success');
-    } else {
-        await sb.from('orders').update({ payment_verified: false, status: 'cancelled' }).eq('id', orderId);
-        await Store.refreshOrders();
-        showToast('Payment rejected — order cancelled', 'error');
-    }
-    renderAdminPayments();
+        showToast(approved ? 'Payment confirmed. The order is now in New orders.' : 'Payment rejected. The order was cancelled.', approved ? 'success' : 'error');
+        renderAdminPayments();
+    });
 }
 
 // ═══════════════════════════════════════════
 // PRODUCTS
 // ═══════════════════════════════════════════
+let _prodQuery = '', _prodFilter = 'all', _prodCat = '', _prodShown = ADMIN_PAGE, _prodTimer = null;
+const PRODUCT_FILTERS = {
+    all: ['All', () => true],
+    out: ['Sold out', p => p.stock === 0],
+    low: ['5 or fewer left', p => p.stock > 0 && p.stock <= 5],
+    hidden: ['Hidden', p => p.available === false],
+    nophoto: ['No photo', p => !_images(p).length]
+};
+
+function showProducts(filter) {
+    _prodFilter = filter; _prodQuery = ''; _prodCat = ''; _prodShown = ADMIN_PAGE;
+    navigate('admin-products');
+}
+
 function renderAdminProducts() {
-    const products = Store.getProducts();
-    const catOptions = Store.getCategories().filter(c => c.id !== 'all').map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
-
-    const content = `
+    const catOptions = _orderedCategories().map(c => `<option value="${esc(c.id)}">${esc(categoryLabel(c))}</option>`).join('');
+    document.getElementById('page-container').innerHTML = adminShell('products', `
         <div class="admin-header">
-            <h1 style="font-size:1.3rem">Products (${products.length})</h1>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-                <button class="btn btn-secondary btn-sm" onclick="openBarcodeScanner()">📷 Scan Barcode</button>
-                <button class="btn btn-primary btn-sm" onclick="showAddProductForm()">+ Add Product</button>
-            </div>
+            <h1>Products</h1>
+            <div class="a-btns"><button class="btn btn-outline" onclick="openBarcodeScanner()">Scan barcode</button><button class="btn btn-primary" onclick="showAddProductForm()">Add product</button></div>
         </div>
 
-        <!-- BARCODE SCANNER -->
-        <div id="barcode-scanner-container" style="display:none;margin-bottom:var(--gap-md)">
-            <div class="card" style="border:2px solid var(--forest)">
-                <div class="card-body" style="padding:14px">
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-                        <h3 style="font-family:var(--font-body);font-weight:700;font-size:0.95rem">📷 Scan Barcode</h3>
-                        <button class="btn btn-ghost btn-sm" onclick="closeBarcodeScanner()">✕ Close</button>
-                    </div>
-                    <div id="barcode-reader" style="width:100%;border-radius:var(--radius-md);overflow:hidden"></div>
-                    <div style="margin-top:10px;text-align:center">
-                        <p style="color:var(--slate);font-size:0.82rem;margin-bottom:8px">Or enter barcode manually:</p>
-                        <div style="display:flex;gap:6px">
-                            <input type="text" class="form-input" id="manual-barcode" placeholder="Enter barcode number" style="flex:1" 
-                                onkeydown="if(event.key==='Enter')searchByBarcode(this.value)">
-                            <button class="btn btn-secondary btn-sm" onclick="searchByBarcode(document.getElementById('manual-barcode').value)">Search</button>
-                        </div>
-                    </div>
-                    <div id="barcode-result" style="display:none;margin-top:12px"></div>
+        <div id="barcode-scanner-container" class="a-panel" style="display:none">
+            <div class="a-head"><h2>Scan a barcode</h2><button class="btn btn-ghost" onclick="closeBarcodeScanner()">Close</button></div>
+            <div id="barcode-reader"></div>
+            <form class="a-inline" onsubmit="searchByBarcode(document.getElementById('manual-barcode').value);return false">
+                <input type="text" inputmode="numeric" class="form-input" id="manual-barcode" placeholder="Or type the barcode number" aria-label="Barcode number">
+                <button class="btn btn-secondary">Find</button>
+            </form>
+            <div id="barcode-result" style="display:none"></div>
+        </div>
+
+        <div class="a-tools">
+            <input type="search" class="form-input a-search" id="prod-search" placeholder="Product name or barcode" aria-label="Search products" value="${esc(_prodQuery)}" oninput="searchAdminProducts(this.value)">
+            <select class="form-input" aria-label="Category" id="prod-cat-filter" onchange="_prodCat=this.value;_prodShown=ADMIN_PAGE;_drawAdminProducts()"><option value="">All categories</option>${catOptions}</select>
+        </div>
+        <div class="a-chips" id="prod-chips"></div>
+        <div id="admin-products-list"></div>
+
+        <div id="product-form" class="modal-overlay" style="display:none">
+            <form class="modal-card a-form" onsubmit="saveProductForm();return false">
+                <div class="a-head"><h2 id="pf-title"></h2><button type="button" class="btn btn-ghost" onclick="closeProductForm()">Close</button></div>
+                <input type="hidden" id="pf-id">
+                <div class="form-group"><label for="pf-name">Product name and size</label><input type="text" class="form-input" id="pf-name" placeholder="Madhoor Turmeric Powder 500g" required></div>
+                <div class="form-row">
+                    <div class="form-group"><label for="pf-price">Price (RWF)</label><input type="number" inputmode="numeric" class="form-input" id="pf-price" min="1" required></div>
+                    <div class="form-group"><label for="pf-stock">How many in stock</label><input type="number" inputmode="numeric" class="form-input" id="pf-stock" min="0" placeholder="Leave empty if not counted"></div>
                 </div>
-            </div>
-        </div>
-
-        <div style="display:flex;gap:6px;margin-bottom:var(--gap-sm)">
-            <div class="search-bar" style="flex:1;margin-bottom:0">
-                <span class="search-icon">🔍</span>
-                <input type="text" placeholder="Search by name or barcode..." oninput="searchAdminProducts(this.value)">
-            </div>
-            <button class="btn btn-secondary btn-sm" style="flex-shrink:0;padding:8px 12px" onclick="openBarcodeScanner()">📷</button>
-        </div>
-
-        <!-- ADD PRODUCT FORM -->
-        <div id="add-product-form" style="display:none;margin-bottom:var(--gap-md)">
-            <div class="card" style="border:2px solid var(--saffron)">
-                <div class="card-body" style="padding:14px">
-                    <h3 style="font-family:var(--font-body);font-weight:700;margin-bottom:var(--gap-sm);font-size:0.95rem">Add New Product</h3>
-                    <div class="form-group"><label>Product Name</label><input type="text" class="form-input" id="new-prod-name" placeholder="Product name"></div>
-                    <div class="form-row">
-                        <div class="form-group"><label>Price (RWF)</label><input type="number" class="form-input" id="new-prod-price" placeholder="0"></div>
-                        <div class="form-group"><label>Stock</label><input type="number" class="form-input" id="new-prod-stock" placeholder="50" min="0"></div>
-                    </div>
-                    <div class="form-row">
-                        <div class="form-group"><label>Category</label><select class="form-input" id="new-prod-cat">${catOptions}</select></div>
-                        <div class="form-group"><label>Emoji</label><input type="text" class="form-input" id="new-prod-emoji" placeholder="🛒" value="🛒"></div>
-                    </div>
-                    <div class="form-group"><label>Barcode</label><div style="display:flex;gap:6px"><input type="text" class="form-input" id="new-prod-barcode" placeholder="Enter barcode (optional)" style="flex:1"><button type="button" class="btn btn-secondary btn-sm" style="flex-shrink:0" onclick="scanBarcodeForField('new-prod-barcode')">📷 Scan</button></div></div>
-                    <div class="form-group">
-                        <label>Photos (up to 5)</label>
-                        <div style="display:flex;gap:var(--gap-xs);flex-wrap:wrap" id="new-prod-images-preview"></div>
-                        <div class="upload-zone" style="margin-top:6px;padding:var(--gap-md)" onclick="document.getElementById('new-prod-images').click()">
-                            <div class="upload-icon">📷</div><p>Tap to add photos</p>
-                        </div>
-                        <input type="file" id="new-prod-images" accept="image/*" multiple style="display:none" onchange="previewNewProductImages(this)">
-                    </div>
-                    <div style="display:flex;gap:6px">
-                        <button class="btn btn-primary btn-sm" style="flex:1" onclick="addNewProduct()">Add Product</button>
-                        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('add-product-form').style.display='none'">Cancel</button>
-                    </div>
+                <div class="form-group"><label for="pf-cat">Category</label><select class="form-input" id="pf-cat" required><option value="">Choose a category</option>${catOptions}</select></div>
+                <div class="form-group"><label for="pf-barcode">Barcode (optional)</label><div class="a-inline"><input type="text" inputmode="numeric" class="form-input" id="pf-barcode"><button type="button" class="btn btn-outline" onclick="scanBarcodeForField('pf-barcode')">Scan</button></div></div>
+                <div class="form-group"><label>Photos (up to 5, the first is the main photo)</label>
+                    <div class="a-photos" id="pf-photos"></div>
+                    <input type="file" id="pf-file" accept="image/*" multiple style="display:none" onchange="addProductPhotos(this)">
                 </div>
-            </div>
+                <div class="a-form-end"><button class="btn btn-primary btn-lg" id="pf-save">Save product</button><button type="button" class="btn btn-ghost a-del" id="pf-delete" onclick="deleteProduct(document.getElementById('pf-id').value,this)">Delete product</button></div>
+            </form>
         </div>
+    `);
+    document.getElementById('prod-cat-filter').value = _prodCat;
+    _drawAdminProducts();
+}
 
-        <!-- EDIT PRODUCT FORM -->
-        <div id="edit-product-form" style="display:none;margin-bottom:var(--gap-md)">
-            <div class="card" style="border:2px solid var(--saffron)">
-                <div class="card-body" style="padding:14px">
-                    <h3 style="font-family:var(--font-body);font-weight:700;margin-bottom:var(--gap-sm);font-size:0.95rem">✏️ Edit Product</h3>
-                    <input type="hidden" id="edit-prod-id">
-                    <div class="form-group"><label>Product Name</label><input type="text" class="form-input" id="edit-prod-name"></div>
-                    <div class="form-row">
-                        <div class="form-group"><label>Price (RWF)</label><input type="number" class="form-input" id="edit-prod-price"></div>
-                        <div class="form-group"><label>Stock</label><input type="number" class="form-input" id="edit-prod-stock" min="0"></div>
-                    </div>
-                    <div class="form-row">
-                        <div class="form-group"><label>Category</label><select class="form-input" id="edit-prod-cat">${catOptions}</select></div>
-                        <div class="form-group"><label>Emoji</label><input type="text" class="form-input" id="edit-prod-emoji"></div>
-                    </div>
-                    <div class="form-group">
-                        <label>Photos</label>
-                        <div style="display:flex;gap:var(--gap-xs);flex-wrap:wrap" id="edit-prod-images-preview"></div>
-                        <div class="upload-zone" style="margin-top:6px;padding:var(--gap-md)" onclick="document.getElementById('edit-prod-images').click()">
-                            <div class="upload-icon">📷</div><p>Add more photos</p>
-                        </div>
-                        <input type="file" id="edit-prod-images" accept="image/*" multiple style="display:none" onchange="addEditProductImages(this)">
-                    </div>
-                    <div style="display:flex;gap:6px">
-                        <button class="btn btn-primary btn-sm" style="flex:1" onclick="saveEditProduct()">💾 Save</button>
-                        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('edit-product-form').style.display='none'">Cancel</button>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div id="admin-products-list">
-            ${products.map(p => adminProductCard(p)).join('')}
-        </div>
-        ${products.length === 0 ? '<div class="empty-state"><div class="empty-icon">🏷️</div><h3>No products</h3><p>Add your first product!</p></div>' : ''}
-    `;
-
-    document.getElementById('page-container').innerHTML = adminShell('products', content);
+function _drawAdminProducts() {
+    const box = document.getElementById('admin-products-list');
+    if (!box) return;
+    const words = _prodQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const found = Store.getProducts().filter(p => (!_prodCat || p.category === _prodCat) && (!words.length || words.every(w => p.name.toLowerCase().includes(w)) || String(p.barcode || '').includes(words.join(''))));
+    const list = found.filter(PRODUCT_FILTERS[_prodFilter][1]);
+    document.getElementById('prod-chips').innerHTML = Object.entries(PRODUCT_FILTERS).map(([id, [label, test]]) =>
+        `<button class="a-chip ${_prodFilter === id ? 'on' : ''}" aria-pressed="${_prodFilter === id}" onclick="_prodFilter='${id}';_prodShown=ADMIN_PAGE;_drawAdminProducts()">${label} <b>${found.filter(test).length.toLocaleString()}</b></button>`).join('');
+    box.innerHTML = list.slice(0, _prodShown).map(adminProductCard).join('')
+        + _moreButton(list.length, _prodShown, '_prodShown+=ADMIN_PAGE;_drawAdminProducts()')
+        + (list.length ? '' : '<div class="a-empty"><h3>No products found</h3><p>Try a shorter word, or choose All.</p></div>');
 }
 
 function searchAdminProducts(query) {
-    const q = query.trim().toLowerCase();
-    document.querySelectorAll('#admin-products-list .card').forEach(card => {
-        const text = card.textContent.toLowerCase();
-        const barcode = card.dataset.barcode || '';
-        card.style.display = (text.includes(q) || barcode.includes(q)) ? '' : 'none';
-    });
+    clearTimeout(_prodTimer);
+    _prodTimer = setTimeout(() => { _prodQuery = query; _prodShown = ADMIN_PAGE; _drawAdminProducts(); }, 150);
 }
 
-function showAddProductForm() {
-    document.getElementById('edit-product-form').style.display = 'none';
-    document.getElementById('add-product-form').style.display = '';
-    document.getElementById('add-product-form').scrollIntoView({ behavior: 'smooth' });
+function adminProductCard(p) {
+    const on = p.available !== false;
+    const id = escJs(p.id);
+    const stock = p.stock === 0 ? ['out', 'Sold out'] : p.stock == null ? ['', 'Not counted'] : [p.stock <= 5 ? 'low' : '', `${p.stock} in stock`];
+    return `
+        <article class="a-prod ${on ? '' : 'off'}">
+            <button class="a-prod-main" onclick="showEditProductForm('${id}')">
+                <span class="a-thumb">${adminThumb(_images(p)[0]) || esc(p.emoji || '')}</span>
+                <span><b>${esc(p.name)}</b><span>${formatRWF(p.price)}${on ? '' : ' <em>Hidden from shop</em>'}</span></span>
+            </button>
+            <div class="a-prod-act">
+                <button class="btn btn-outline a-stock ${stock[0]}" onclick="quickUpdateStock('${id}')" aria-label="Change stock, ${esc(stock[1])}">${esc(stock[1])}</button>
+                <button class="btn btn-outline" onclick="toggleProductAvailability('${id}',${on},this)">${on ? 'Hide' : 'Show in shop'}</button>
+                <button class="btn btn-secondary" onclick="showEditProductForm('${id}')">Edit</button>
+            </div>
+        </article>`;
 }
 
-let newProductImages = [];
-function previewNewProductImages(input) {
+// ── Add and edit use the same form ──
+let _formPhotos = [];
+function _openProductForm(p, barcode = '') {
+    const set = (id, v) => { document.getElementById(id).value = v ?? ''; };
+    document.getElementById('pf-title').textContent = p ? 'Edit product' : 'Add a product';
+    set('pf-id', p?.id); set('pf-name', p?.name); set('pf-price', p?.price); set('pf-stock', p?.stock);
+    set('pf-cat', p?.category); set('pf-barcode', p?.barcode || barcode);
+    document.getElementById('pf-delete').style.display = p ? '' : 'none';
+    _formPhotos = p ? [..._images(p)] : [];
+    _drawFormPhotos();
+    document.getElementById('product-form').style.display = 'flex';
+}
+function showAddProductForm() { _openProductForm(null); document.getElementById('pf-name').focus(); }
+function showEditProductForm(productId) { const p = Store.getProduct(productId); if (p) _openProductForm(p); }
+function showAddProductFormWithBarcode(barcode) { _openProductForm(null, barcode); }
+function closeProductForm() { document.getElementById('product-form').style.display = 'none'; }
+
+function _drawFormPhotos() {
+    const c = document.getElementById('pf-photos');
+    if (!c) return;
+    c.innerHTML = _formPhotos.map((img, i) => `<span class="a-photo"><img src="${escUrl(img.startsWith('data:') ? img : resizedImage(img, 200))}" data-original="${escUrl(img)}" onerror="imageFallback(this)" alt="Photo ${i + 1}"><button type="button" onclick="_formPhotos.splice(${i},1);_drawFormPhotos()" aria-label="Remove photo ${i + 1}">&times;</button></span>`).join('')
+        + (_formPhotos.length < 5 ? `<button type="button" class="a-addphoto" onclick="document.getElementById('pf-file').click()">Add photo</button>` : '');
+}
+async function addProductPhotos(input) {
     const files = Array.from(input.files);
-    const remaining = 5 - newProductImages.length;
-    if (files.length > remaining) showToast(`Only ${remaining} more photo(s) allowed`, 'error');
-    files.slice(0, remaining).forEach(file => {
-        if (file.size > 2 * 1024 * 1024) { showToast(file.name + ' is over 2MB', 'error'); return; }
-        const reader = new FileReader();
-        reader.onload = (e) => { newProductImages.push(e.target.result); renderNewProductImagePreviews(); };
-        reader.readAsDataURL(file);
-    });
     input.value = '';
-}
-function renderNewProductImagePreviews() {
-    const c = document.getElementById('new-prod-images-preview'); if (!c) return;
-    c.innerHTML = newProductImages.map((img, i) => `<div style="position:relative"><img src="${escUrl(img)}" style="width:64px;height:64px;border-radius:8px;object-fit:cover;border:1px solid var(--cream-dark)"><button onclick="removeNewProductImage(${i})" style="position:absolute;top:-4px;right:-4px;background:var(--red);color:white;border:none;border-radius:50%;width:18px;height:18px;cursor:pointer;font-size:0.65rem;display:flex;align-items:center;justify-content:center">✕</button></div>`).join('');
-}
-function removeNewProductImage(i) { newProductImages.splice(i, 1); renderNewProductImagePreviews(); }
-
-async function addNewProduct() {
-    const name = document.getElementById('new-prod-name').value.trim();
-    const price = parseInt(document.getElementById('new-prod-price').value);
-    const category = document.getElementById('new-prod-cat').value;
-    const emoji = document.getElementById('new-prod-emoji').value || '🛒';
-    const stock = parseInt(document.getElementById('new-prod-stock').value) || null;
-    const barcode = document.getElementById('new-prod-barcode')?.value.trim() || null;
-    const stores = [MAIN_STORE_ID];
-    if (!name || !price) return showToast('Fill all fields', 'error');
-    try {
-        let imageUrls = [];
-        for (let i = 0; i < newProductImages.length; i++) {
-            const ext = newProductImages[i].match(/data:image\/(\w+)/)?.[1] || 'png';
-            const path = `products/${crypto.randomUUID()}.${ext}`;
-            const url = await Store.uploadFile('uploads', path, newProductImages[i]);
-            imageUrls.push(url);
-        }
-        await Store.addProduct({ name, category, price, emoji, stores, stock, barcode, image: imageUrls[0] || null, images: imageUrls });
-        newProductImages = [];
-        showToast('"' + name + '" added!');
-        renderAdminProducts();
-    } catch (err) { showToast('Failed: ' + err.message, 'error'); }
+    const room = 5 - _formPhotos.length;
+    if (files.length > room) showToast(`Only ${room} more photo${room === 1 ? '' : 's'} allowed`, 'error');
+    const target = _formPhotos; // ignore the result if another product is opened meanwhile
+    for (const f of files.slice(0, room)) {
+        try { const photo = await shrinkPhoto(f); if (target === _formPhotos) { target.push(photo); _drawFormPhotos(); } }
+        catch (err) { showToast(err.message, 'error'); }
+    }
 }
 
-let editProductImages = [];
-function showEditProductForm(productId) {
-    const p = Store.getProduct(productId); if (!p) return;
-    document.getElementById('add-product-form').style.display = 'none';
-    document.getElementById('edit-prod-id').value = p.id;
-    document.getElementById('edit-prod-name').value = p.name;
-    document.getElementById('edit-prod-price').value = p.price;
-    document.getElementById('edit-prod-emoji').value = p.emoji || '';
-    document.getElementById('edit-prod-stock').value = p.stock ?? '';
-    document.getElementById('edit-prod-cat').value = p.category;
-    editProductImages = Array.isArray(p.images) ? [...p.images] : (p.image ? [p.image] : []);
-    renderEditProductImagePreviews();
-    document.getElementById('edit-product-form').style.display = '';
-    document.getElementById('edit-product-form').scrollIntoView({ behavior: 'smooth' });
-}
-function addEditProductImages(input) {
-    const files = Array.from(input.files);
-    const remaining = 5 - editProductImages.length;
-    if (files.length > remaining) showToast(`Only ${remaining} more allowed`, 'error');
-    files.slice(0, remaining).forEach(file => {
-        if (file.size > 2 * 1024 * 1024) { showToast(file.name + ' too large', 'error'); return; }
-        const reader = new FileReader();
-        reader.onload = (e) => { editProductImages.push(e.target.result); renderEditProductImagePreviews(); };
-        reader.readAsDataURL(file);
+async function saveProductForm() {
+    const val = id => document.getElementById(id).value.trim();
+    const id = val('pf-id'), name = val('pf-name'), price = parseInt(val('pf-price')), barcode = val('pf-barcode') || null;
+    const stock = val('pf-stock') === '' ? null : parseInt(val('pf-stock'));
+    const category = val('pf-cat');
+    if (!name) return showToast('Enter the product name', 'error');
+    if (!(price > 0)) return showToast('Enter the price', 'error');
+    if (!category) return showToast('Choose a category', 'error');
+    const same = barcode && Store.getProductByBarcode(barcode);
+    if (same && same.id !== id) return showToast(`This barcode is already used by ${same.name}`, 'error');
+    const photos = [..._formPhotos];
+    await adminRun(document.getElementById('pf-save'), async () => {
+        const images = [];
+        for (const img of photos) images.push(img.startsWith('data:') ? await Store.uploadFile('uploads', `products/${crypto.randomUUID()}.jpg`, img) : img);
+        const fields = { name, price, category, stock, barcode, image: images[0] || null, images };
+        if (id) await Store.updateProduct(id, fields);
+        else await Store.addProduct({ ...fields, emoji: '🛒', stores: [MAIN_STORE_ID] });
+        showToast(`${name} saved`);
+        if (currentRoute === 'admin-products') { closeProductForm(); _drawAdminProducts(); }
     });
-    input.value = '';
-}
-function renderEditProductImagePreviews() {
-    const c = document.getElementById('edit-prod-images-preview'); if (!c) return;
-    c.innerHTML = editProductImages.map((img, i) => `<div style="position:relative"><img src="${escUrl(img)}" style="width:64px;height:64px;border-radius:8px;object-fit:cover;border:1px solid var(--cream-dark)"><button onclick="removeEditProductImage(${i})" style="position:absolute;top:-4px;right:-4px;background:var(--red);color:white;border:none;border-radius:50%;width:18px;height:18px;cursor:pointer;font-size:0.65rem;display:flex;align-items:center;justify-content:center">✕</button></div>`).join('');
-}
-function removeEditProductImage(i) { editProductImages.splice(i, 1); renderEditProductImagePreviews(); }
-
-async function saveEditProduct() {
-    const id = document.getElementById('edit-prod-id').value;
-    const name = document.getElementById('edit-prod-name').value.trim();
-    const price = parseInt(document.getElementById('edit-prod-price').value);
-    const category = document.getElementById('edit-prod-cat').value;
-    const emoji = document.getElementById('edit-prod-emoji').value || '🛒';
-    const stock = document.getElementById('edit-prod-stock').value !== '' ? parseInt(document.getElementById('edit-prod-stock').value) : null;
-    const stores = [MAIN_STORE_ID];
-    if (!name || !price) return showToast('Fill all fields', 'error');
-    try {
-        let finalImages = [];
-        for (let img of editProductImages) {
-            if (img.startsWith('data:')) {
-                const ext = img.match(/data:image\/(\w+)/)?.[1] || 'png';
-                const path = `products/${crypto.randomUUID()}.${ext}`;
-                const url = await Store.uploadFile('uploads', path, img);
-                finalImages.push(url);
-            } else { finalImages.push(img); }
-        }
-        await Store.updateProduct(id, { name, price, category, emoji, stores, stock, image: finalImages[0] || null, images: finalImages });
-        showToast('"' + name + '" updated!');
-        document.getElementById('edit-product-form').style.display = 'none';
-        renderAdminProducts();
-    } catch (err) { showToast('Failed: ' + err.message, 'error'); }
 }
 
-async function deleteProduct(productId) {
+async function deleteProduct(productId, btn) {
     const p = Store.getProduct(productId);
-    if (!confirm('Delete "' + (p?.name || productId) + '"?')) return;
-    try { await Store.deleteProduct(productId); showToast('Deleted'); renderAdminProducts(); }
-    catch (err) { showToast('Failed: ' + err.message, 'error'); }
+    if (!p || !confirm(`Delete ${p.name} for good? To take it off the shop for now, use Hide instead.`)) return;
+    await adminRun(btn, async () => { await Store.deleteProduct(productId); showToast('Product deleted'); closeProductForm(); _drawAdminProducts(); });
 }
 
-async function toggleProductAvailability(productId, currentlyAvailable) {
-    try {
-        await Store.updateProduct(productId, { available: !currentlyAvailable });
-        renderAdminProducts();
-    } catch (err) { showToast('Failed: ' + err.message, 'error'); }
+async function toggleProductAvailability(productId, currentlyAvailable, btn) {
+    await adminRun(btn, async () => {
+        const p = await Store.updateProduct(productId, { available: !currentlyAvailable });
+        showToast(currentlyAvailable ? `${p.name} is hidden from the shop` : `${p.name} is back in the shop`);
+        _drawAdminProducts();
+    });
 }
 
 // ═══════════════════════════════════════════
@@ -838,7 +730,7 @@ function renderAdminCategories() {
     const products = Store.getProducts();
     const content = `
         <div class="admin-header">
-            <h1 style="font-size:1.3rem">Categories</h1>
+            <h1>Categories</h1>
             <button class="btn btn-primary btn-sm" onclick="showAddCategoryForm()">+ Add</button>
         </div>
         <div id="add-category-form" style="display:none;margin-bottom:var(--gap-md)">
@@ -864,7 +756,7 @@ function renderAdminCategories() {
                 <span class="cat-drag-handle" style="cursor:grab;font-size:1.3rem;color:var(--light-slate);touch-action:none;padding:4px;user-select:none">⠿</span>
                 <span style="font-size:1.6rem">${esc(c.emoji)}</span>
                 <div style="flex:1"><div style="font-weight:600;font-size:0.88rem">${esc(c.name)}</div><div style="font-size:0.72rem;color:var(--slate)">${count} product${count!==1?'s':''}</div></div>
-                <button class="btn btn-ghost btn-sm" style="font-size:0.72rem;padding:4px 8px" onclick="deleteCategory('${escJs(c.id)}')">🗑️</button>
+                <button class="btn btn-ghost btn-sm" style="font-size:0.72rem;padding:4px 8px" onclick="deleteCategory('${escJs(c.id)}')">Delete</button>
             </div></div>`;
         }).join('')}
         </div>
@@ -972,7 +864,7 @@ function renderAdminFlyers() {
     const content = `
         <div class="admin-header">
             <div>
-                <h1 style="font-size:1.3rem">Flyers</h1>
+                <h1>Flyers</h1>
                 <p style="color:var(--slate);font-size:0.85rem">Popups shown to visitors when they open the site. Multiple photos on one flyer slideshow automatically; multiple active flyers slideshow one after another.</p>
             </div>
             <button class="btn btn-primary btn-sm" onclick="showAddFlyerForm()">+ Add</button>
@@ -1037,7 +929,7 @@ function renderAdminFlyers() {
 
 function adminFlyerCard(f) {
     const images = Array.isArray(f.images) && f.images.length ? f.images : (f.image ? [f.image] : []);
-    const img = images.length ? `<img src="${escUrl(images[0])}" style="width:100%;height:100%;object-fit:cover">` : `<span style="font-size:1.6rem">📢</span>`;
+    const img = images.length ? `<img loading="lazy" src="${escUrl(resizedImage(images[0], 120))}" data-original="${escUrl(images[0])}" onerror="imageFallback(this)" alt="" style="width:100%;height:100%;object-fit:cover">` : `<span style="font-size:1.6rem">📢</span>`;
     return `
         <div class="card" style="margin-bottom:8px">
             <div class="card-body" style="padding:10px;display:flex;align-items:center;gap:10px">
@@ -1050,9 +942,9 @@ function adminFlyerCard(f) {
                     <div style="font-size:0.72rem;font-weight:600;color:${f.active ? 'var(--forest)' : 'var(--light-slate)'};margin-top:2px">${f.active ? '● Active' : '○ Inactive'}${images.length > 1 ? ` · ${images.length} photos` : ''}</div>
                 </div>
                 <div style="display:flex;gap:4px;flex-shrink:0">
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="toggleFlyerActive('${escJs(f.id)}', ${!f.active})">${f.active ? '🙈' : '👁️'}</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="showEditFlyerForm('${escJs(f.id)}')">✏️</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="deleteFlyerConfirm('${escJs(f.id)}')">🗑️</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="toggleFlyerActive('${escJs(f.id)}', ${!f.active})">${f.active ? 'Hide' : 'Show'}</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="showEditFlyerForm('${escJs(f.id)}')">Edit</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="deleteFlyerConfirm('${escJs(f.id)}')">Delete</button>
                 </div>
             </div>
         </div>
@@ -1168,8 +1060,8 @@ function renderAdminHero() {
     const content = `
         <div class="admin-header">
             <div>
-                <h1 style="font-size:1.3rem">Hero Banner</h1>
-                <p style="color:var(--slate);font-size:0.85rem">Photos shown at the top of the home page. Add more than one and they'll slideshow automatically for every store.</p>
+                <h1>Home banner</h1>
+                <p style="color:var(--slate);font-size:0.85rem">Photos for the home page banner. The fruit photo is used first, then the first active photo in this list.</p>
             </div>
         </div>
 
@@ -1190,15 +1082,15 @@ function adminHeroPhotoCard(p, i, total) {
     return `
         <div class="card" style="margin-bottom:8px">
             <div class="card-body" style="padding:10px;display:flex;align-items:center;gap:10px">
-                <img src="${escUrl(p.image)}" style="width:64px;height:64px;border-radius:var(--radius-sm);object-fit:cover;flex-shrink:0">
+                <img loading="lazy" decoding="async" src="${escUrl(resizedImage(p.image, 200))}" data-original="${escUrl(p.image)}" onerror="imageFallback(this)" alt="" style="width:64px;height:64px;border-radius:var(--radius-sm);object-fit:cover;flex-shrink:0">
                 <div style="flex:1;min-width:0">
                     <div style="font-size:0.78rem;font-weight:600;color:${p.active ? 'var(--forest)' : 'var(--light-slate)'}">${p.active ? '● Active' : '○ Inactive'}</div>
                 </div>
                 <div style="display:flex;gap:4px;flex-shrink:0">
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" ${i === 0 ? 'disabled' : ''} onclick="moveHeroPhoto('${escJs(p.id)}',-1)">⬆️</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" ${i === total - 1 ? 'disabled' : ''} onclick="moveHeroPhoto('${escJs(p.id)}',1)">⬇️</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="toggleHeroPhotoActive('${escJs(p.id)}', ${!p.active})">${p.active ? '🙈' : '👁️'}</button>
-                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="deleteHeroPhotoConfirm('${escJs(p.id)}')">🗑️</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" ${i === 0 ? 'disabled' : ''} onclick="moveHeroPhoto('${escJs(p.id)}',-1)">Up</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" ${i === total - 1 ? 'disabled' : ''} onclick="moveHeroPhoto('${escJs(p.id)}',1)">Down</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="toggleHeroPhotoActive('${escJs(p.id)}', ${!p.active})">${p.active ? 'Hide' : 'Show'}</button>
+                    <button class="btn btn-ghost btn-sm" style="padding:5px 8px;font-size:0.75rem" onclick="deleteHeroPhotoConfirm('${escJs(p.id)}')">Delete</button>
                 </div>
             </div>
         </div>
@@ -1210,15 +1102,8 @@ async function uploadHeroPhotos(input) {
     input.value = '';
     let added = 0;
     for (const file of files) {
-        if (file.size > 2 * 1024 * 1024) { showToast(file.name + ' is over 2MB', 'error'); continue; }
         try {
-            const dataUrl = await new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = e => resolve(e.target.result);
-                reader.onerror = reject;
-                reader.readAsDataURL(file);
-            });
-            await Store.addHeroPhoto(dataUrl);
+            await Store.addHeroPhoto(await shrinkPhoto(file, 1600));
             added++;
         } catch (err) { showToast('Failed: ' + err.message, 'error'); }
     }
@@ -1261,7 +1146,7 @@ function renderAdminSettings() {
     const momoName = Store.getMomoAccountName();
     const content = `
         <div class="admin-header">
-            <h1 style="font-size:1.3rem">Settings</h1>
+            <h1>Settings</h1>
         </div>
         <div class="card" style="max-width:480px;margin-bottom:var(--gap-md)">
             <div class="card-body">
@@ -1331,43 +1216,36 @@ async function saveDeliveryFee() {
 // ═══════════════════════════════════════════
 // CUSTOMERS
 // ═══════════════════════════════════════════
+let _custQuery = '', _custShown = ADMIN_PAGE;
 function renderAdminCustomers() {
-    const customers = Store.getCustomers();
-    const orders = Store.getOrders();
-    const content = `
-        <div class="admin-header"><h1 style="font-size:1.3rem">Customers (${customers.length})</h1></div>
-        <div class="search-bar" style="margin-bottom:var(--gap-sm)">
-            <span class="search-icon">🔍</span>
-            <input type="text" placeholder="Search customers..." oninput="searchCustomerCards(this.value)">
-        </div>
-        <div id="customer-cards-list">
-        ${customers.map(c => {
-            const custOrders = orders.filter(o => o.customer_id === c.id);
-            const spent = custOrders.reduce((s, o) => s + o.total, 0);
-            return `<div class="card" style="margin-bottom:6px;cursor:pointer" onclick="navigate('admin-customer-detail',{id:'${escJs(c.id)}'})">
-                <div class="card-body" style="padding:10px;display:flex;align-items:center;gap:10px">
-                    <div class="nav-avatar" style="width:38px;height:38px;font-size:0.9rem;flex-shrink:0">${esc(c.name.charAt(0))}</div>
-                    <div style="flex:1;min-width:0">
-                        <div style="font-weight:600;font-size:0.88rem;color:var(--coffee)">${esc(c.name)}</div>
-                        <div style="font-size:0.75rem;color:var(--slate)">${esc(c.email)} · ${esc(c.phone)}</div>
-                    </div>
-                    <div style="text-align:right;flex-shrink:0">
-                        <div style="font-weight:700;color:var(--forest);font-size:0.85rem">${formatRWF(spent)}</div>
-                        <div style="font-size:0.7rem;color:var(--light-slate)">${custOrders.length} orders</div>
-                    </div>
-                </div>
-            </div>`;
-        }).join('')}
-        </div>
-    `;
-    document.getElementById('page-container').innerHTML = adminShell('customers', content);
+    _custQuery = ''; _custShown = ADMIN_PAGE;
+    document.getElementById('page-container').innerHTML = adminShell('customers', `
+        <div class="admin-header"><h1>Customers (${Store.getCustomers().length})</h1></div>
+        <div class="a-tools"><input type="search" class="form-input a-search" placeholder="Name, phone or email" aria-label="Search customers" oninput="searchCustomerCards(this.value)"></div>
+        <div id="customer-cards-list"></div>
+    `);
+    _drawAdminCustomers();
+}
+
+function _drawAdminCustomers() {
+    const q = _custQuery.trim().toLowerCase();
+    const list = Store.getCustomers().filter(c => !q || `${c.name} ${c.email} ${c.phone}`.toLowerCase().includes(q));
+    const totals = {};
+    Store.getOrders().forEach(o => { const t = totals[o.customer_id] ||= { n: 0, sum: 0 }; t.n++; t.sum += o.total; });
+    document.getElementById('customer-cards-list').innerHTML = list.slice(0, _custShown).map(c => {
+        const t = totals[c.id] || { n: 0, sum: 0 };
+        return `<button class="a-person" onclick="navigate('admin-customer-detail',{id:'${escJs(c.id)}'})">
+            <span class="admin-av">${esc((c.name || '?').charAt(0))}</span>
+            <span><b>${esc(c.name)}</b><span class="a-dim">${esc(c.phone || 'No phone')}, ${esc(c.email || '')}</span></span>
+            <span class="a-person-sum"><b>${formatRWF(t.sum)}</b><span class="a-dim">${t.n} order${t.n === 1 ? '' : 's'}</span></span>
+        </button>`;
+    }).join('') + _moreButton(list.length, _custShown, '_custShown+=ADMIN_PAGE;_drawAdminCustomers()')
+        + (list.length ? '' : '<div class="a-empty"><h3>No customers found</h3></div>');
 }
 
 function searchCustomerCards(query) {
-    const q = query.toLowerCase();
-    document.querySelectorAll('#customer-cards-list .card').forEach(card => {
-        card.style.display = card.textContent.toLowerCase().includes(q) ? '' : 'none';
-    });
+    _custQuery = query; _custShown = ADMIN_PAGE;
+    _drawAdminCustomers();
 }
 
 function renderAdminCustomerDetail(customerId) {
@@ -1404,7 +1282,7 @@ function renderAdminDrivers() {
     const orders = Store.getOrders();
     const content = `
         <div class="admin-header">
-            <h1 style="font-size:1.3rem">Drivers</h1>
+            <h1>Drivers</h1>
             <button class="btn btn-primary btn-sm" onclick="showAddDriverForm()">+ Add</button>
         </div>
         <div id="add-driver-form" style="display:none;margin-bottom:var(--gap-md)">
@@ -1500,7 +1378,7 @@ function renderAdminAnalytics() {
     const topProducts = Object.values(productSales).sort((a, b) => b.revenue - a.revenue).slice(0, 8);
 
     const content = `
-        <div class="admin-header"><h1 style="font-size:1.3rem">Analytics</h1></div>
+        <div class="admin-header"><div><h1>Analytics</h1><p class="a-dim">All sales: ${formatRWF(orders.reduce((t, o) => t + o.total, 0))} from ${orders.length} orders</p></div></div>
 
         <!-- Store Revenue -->
         <div class="stats-grid" style="margin-bottom:var(--gap-md)">
@@ -1587,136 +1465,100 @@ function unlockAnalytics() {
 
 let barcodeScanner = null;
 
+/** Turn the camera off. Safe to call at any time. */
+function stopBarcodeScanner() {
+    const s = barcodeScanner;
+    barcodeScanner = null;
+    if (!s) return;
+    try { s.stop().then(() => s.clear()).catch(() => {}); } catch (e) { /* camera had not started */ }
+}
+
 function openBarcodeScanner() {
+    stopBarcodeScanner();
     document.getElementById('barcode-scanner-container').style.display = '';
     document.getElementById('barcode-result').style.display = 'none';
     document.getElementById('manual-barcode').value = '';
+    const reader = document.getElementById('barcode-reader');
+    const noCamera = () => { const el = document.getElementById('barcode-reader'); if (el) el.innerHTML = '<p class="a-empty">The camera is not available. Type the barcode number below.</p>'; };
+    reader.innerHTML = '';
+    document.getElementById('barcode-scanner-container').scrollIntoView({ block: 'start' });
+    if (!window.Html5Qrcode) return noCamera();
 
-    // Stop existing scanner if any
-    if (barcodeScanner) {
-        barcodeScanner.clear().catch(() => {});
-        barcodeScanner = null;
-    }
-
-    barcodeScanner = new Html5Qrcode("barcode-reader");
-    barcodeScanner.start(
-        { facingMode: "environment" },
+    const scanner = barcodeScanner = new Html5Qrcode('barcode-reader');
+    scanner.start(
+        { facingMode: 'environment' },
         { fps: 10, qrbox: { width: 250, height: 120 }, aspectRatio: 1.5 },
-        (decodedText) => {
-            // Barcode scanned successfully
-            barcodeScanner.stop().catch(() => {});
-            document.getElementById('manual-barcode').value = decodedText;
-            searchByBarcode(decodedText);
+        code => {
+            if (barcodeScanner !== scanner) return;
+            stopBarcodeScanner();
+            document.getElementById('manual-barcode').value = code;
+            searchByBarcode(code);
         },
         () => {} // ignore scan errors
-    ).catch(err => {
+    ).then(() => {
+        // The screen was closed while the camera was still starting
+        if (barcodeScanner !== scanner) scanner.stop().catch(() => {});
+    }).catch(err => {
         console.warn('Camera not available:', err);
-        document.getElementById('barcode-reader').innerHTML = `
-            <div style="padding:20px;text-align:center;background:var(--cream);border-radius:var(--radius-md)">
-                <div style="font-size:2rem;margin-bottom:8px">📷</div>
-                <p style="color:var(--slate);font-size:0.85rem">Camera not available. Use manual entry below.</p>
-            </div>
-        `;
+        if (barcodeScanner === scanner) { barcodeScanner = null; noCamera(); }
     });
-
-    document.getElementById('barcode-scanner-container').scrollIntoView({ behavior: 'smooth' });
 }
 
 function closeBarcodeScanner() {
-    if (barcodeScanner) {
-        barcodeScanner.stop().catch(() => {});
-        barcodeScanner.clear().catch(() => {});
-        barcodeScanner = null;
-    }
+    stopBarcodeScanner();
     document.getElementById('barcode-scanner-container').style.display = 'none';
 }
 
 function searchByBarcode(barcode) {
     barcode = barcode.trim();
-    if (!barcode) return showToast('Enter or scan a barcode', 'error');
-
+    if (!barcode) return showToast('Scan or type a barcode', 'error');
     const product = Store.getProductByBarcode(barcode);
-    const resultDiv = document.getElementById('barcode-result');
-    resultDiv.style.display = '';
-
-    if (product) {
-        // Product found — show it with edit options
-        const img = product.images?.[0] || product.image;
-        resultDiv.innerHTML = `
-            <div style="background:var(--green-light);border:2px solid var(--forest);border-radius:var(--radius-md);padding:14px">
-                <div style="font-weight:700;color:var(--forest);margin-bottom:8px;font-size:0.9rem">✅ Product Found!</div>
-                <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
-                    <div style="width:52px;height:52px;border-radius:var(--radius-sm);background:var(--cream);overflow:hidden;flex-shrink:0;display:flex;align-items:center;justify-content:center">
-                        ${img ? `<img src="${escUrl(img)}" style="width:100%;height:100%;object-fit:cover">` : `<span style="font-size:1.8rem">${esc(product.emoji)}</span>`}
-                    </div>
-                    <div>
-                        <div style="font-weight:700;font-size:0.95rem">${esc(product.name)}</div>
-                        <div style="color:var(--forest);font-weight:800;font-size:1rem">${formatRWF(product.price)}</div>
-                        <div style="font-size:0.78rem;color:var(--slate)">Stock: ${esc(product.stock != null ? product.stock : 'N/A')} · Barcode: ${esc(barcode)}</div>
-                    </div>
-                </div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap">
-                    <button class="btn btn-primary btn-sm" onclick="closeBarcodeScanner();showEditProductForm('${escJs(product.id)}')">✏️ Edit Product</button>
-                    <button class="btn btn-outline btn-sm" onclick="quickUpdateStock('${escJs(product.id)}')">📦 Update Stock</button>
-                </div>
-            </div>
-        `;
-    } else {
-        // No product found — offer to link or create
-        const allProducts = Store.getProducts();
-        resultDiv.innerHTML = `
-            <div style="background:var(--orange-light);border:2px solid var(--orange);border-radius:var(--radius-md);padding:14px">
-                <div style="font-weight:700;color:var(--orange);margin-bottom:8px;font-size:0.9rem">⚠️ No product with barcode "${esc(barcode)}"</div>
-                <p style="font-size:0.82rem;color:var(--slate);margin-bottom:10px">Link this barcode to an existing product, or create a new one.</p>
-
-                <div style="margin-bottom:10px">
-                    <label style="font-weight:600;font-size:0.82rem;display:block;margin-bottom:4px">Link to existing product:</label>
-                    <select class="form-input" id="barcode-link-product" style="font-size:0.85rem">
-                        <option value="">— Select a product —</option>
-                        ${allProducts.map(p => `<option value="${esc(p.id)}">${esc(p.emoji)} ${esc(p.name)} (${formatRWF(p.price)})${p.barcode ? ' [has barcode]' : ''}</option>`).join('')}
-                    </select>
-                </div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap">
-                    <button class="btn btn-secondary btn-sm" onclick="linkBarcodeToProduct('${escJs(barcode)}')">🔗 Link Barcode</button>
-                    <button class="btn btn-primary btn-sm" onclick="closeBarcodeScanner();showAddProductFormWithBarcode('${escJs(barcode)}')">+ Create New Product</button>
-                </div>
-            </div>
-        `;
-    }
+    const box = document.getElementById('barcode-result');
+    box.style.display = '';
+    box.innerHTML = product ? `<p class="a-found">Found this product</p>${adminProductCard(product)}
+            <button class="btn btn-outline" onclick="openBarcodeScanner()">Scan another</button>`
+        : `<p class="a-found no">No product has the barcode ${esc(barcode)}</p>
+            <button class="btn btn-primary" onclick="closeBarcodeScanner();showAddProductFormWithBarcode('${escJs(barcode)}')">Add it as a new product</button>
+            <label class="a-link-label" for="barcode-link-search">Or find the product it belongs to</label>
+            <input type="search" class="form-input" id="barcode-link-search" placeholder="Type the product name" oninput="_drawBarcodeMatches(this.value,'${escJs(barcode)}')">
+            <div id="barcode-matches"></div>`;
 }
 
-async function linkBarcodeToProduct(barcode) {
-    const productId = document.getElementById('barcode-link-product').value;
-    if (!productId) return showToast('Select a product first', 'error');
+function _drawBarcodeMatches(query, barcode) {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const list = words.length ? Store.getProducts().filter(p => words.every(w => p.name.toLowerCase().includes(w))).slice(0, 8) : [];
+    document.getElementById('barcode-matches').innerHTML = list.map(p => `
+        <button class="a-person" onclick="linkBarcodeToProduct('${escJs(barcode)}','${escJs(p.id)}',this)"><span class="a-thumb">${adminThumb(_images(p)[0])}</span>
+        <span><b>${esc(p.name)}</b><span class="a-dim">${formatRWF(p.price)}${p.barcode ? ', has barcode ' + esc(p.barcode) : ''}</span></span></button>`).join('');
+}
 
-    try {
+async function linkBarcodeToProduct(barcode, productId, btn) {
+    const p = Store.getProduct(productId);
+    if (p.barcode && !confirm(`${p.name} already has the barcode ${p.barcode}. Replace it?`)) return;
+    await adminRun(btn, async () => {
         await Store.linkBarcode(productId, barcode);
-        showToast('Barcode linked!');
-        searchByBarcode(barcode); // refresh to show the found state
-    } catch (err) {
-        showToast('Failed: ' + err.message, 'error');
-    }
+        showToast('Barcode saved');
+        _drawAdminProducts();
+        searchByBarcode(barcode);
+    });
 }
 
-function showAddProductFormWithBarcode(barcode) {
-    showAddProductForm();
-    // Set the barcode in the form
-    const barcodeInput = document.getElementById('new-prod-barcode');
-    if (barcodeInput) barcodeInput.value = barcode;
+async function quickUpdateStock(productId) {
+    const p = Store.getProduct(productId);
+    if (!p) return;
+    const answer = prompt(`${p.name}\n\nHow many are in stock now?`, p.stock ?? '');
+    if (answer === null) return;
+    if (!/^\d+$/.test(answer.trim())) return showToast('Enter a number, for example 12', 'error');
+    await adminRun(null, async () => {
+        await Store.updateProduct(productId, { stock: parseInt(answer) });
+        showToast(`${p.name}: ${parseInt(answer)} in stock`);
+        _drawAdminProducts();
+        const box = document.getElementById('barcode-result');
+        if (box && box.style.display !== 'none' && p.barcode) searchByBarcode(p.barcode);
+    });
 }
 
-function quickUpdateStock(productId) {
-    const product = Store.getProduct(productId);
-    if (!product) return;
-    const newStock = prompt('Current stock: ' + (product.stock ?? 'N/A') + '\n\nEnter new stock count:', product.stock || '');
-    if (newStock === null) return;
-    const qty = parseInt(newStock);
-    if (isNaN(qty) || qty < 0) return showToast('Enter a valid number', 'error');
-    Store.updateProduct(productId, { stock: qty }).then(() => {
-        showToast(product.name + ' stock updated to ' + qty);
-        renderAdminProducts();
-    }).catch(err => showToast('Failed: ' + err.message, 'error'));
-}
+
 function scanBarcodeForField(fieldId) {
     if (!window.Html5Qrcode) return showToast('Scanner not loaded', 'error');
     
