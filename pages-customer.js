@@ -135,6 +135,7 @@ function renderHome() {
     const festItems = party && look.row ? FEST.products(fest) : [];
 
     document.getElementById('page-container').innerHTML = `
+        ${look?.santa ? '<div class="sky" aria-hidden="true"><div class="santa"><i></i></div></div>' : ''}
         ${look?.quiet ? `<p class="fest-quiet">${esc(look.quiet)}</p>` : ''}
         <section class="bn ${party ? 'fest' : ''}" aria-label="Highlights" ${party ? `style="--fb:${look.bg};--fi:${look.ink}"` : ''}>
             ${party ? `<div class="fest-strip" style="background-image:${esc(FEST.strip(fest))}"></div>` : ''}
